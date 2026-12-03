@@ -42,7 +42,7 @@
 /* tinted：强调色 + 深色罩，白字（kit 的 Bordered Tinted 就是饱和色，不是淡底） */
 .btn--tinted { background: var(--btn-tinted-idle); color: var(--on-accent); }
 .btn--tinted:active:not(:disabled) { background: var(--btn-tinted-clicked); }
-.btn--tinted:disabled { background: var(--btn-tinted-disabled); color: var(--on-accent); }
+.btn--tinted:disabled { background: var(--btn-tinted-disabled); color: var(--label-3); }
 
 /* gray = bordered（保留类名以兼容既有标记） */
 .btn--gray { background: var(--btn-bordered-idle); color: var(--label); }
@@ -57,10 +57,11 @@
 /* destructive-bordered：红 + 深色罩 */
 .btn--destructive { background: var(--btn-destructive-idle); color: var(--on-accent); font-weight: 600; }
 .btn--destructive:active:not(:disabled) { background: var(--btn-destructive-clicked); }
-.btn--destructive:disabled { background: var(--btn-destructive-disabled); color: var(--on-accent); }
+.btn--destructive:disabled { background: var(--btn-destructive-disabled); color: var(--label-3); }
 
 .btn--destructive-tinted { background: var(--red-fill); color: var(--red-text); }
 .btn--destructive-tinted:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 26%, transparent); }
+.btn--destructive-tinted:disabled { background: var(--btn-bordered-disabled); color: var(--label-3); }
 
 /* small 档：高 20px、左右 10px、圆角 5px、字号降到 11px（kit 的 small 档） */
 .btn--sm { height: var(--h-control-sm); padding: 0 10px; font-size: 11px; border-radius: var(--r-btn-sm); }
@@ -813,7 +814,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 .badge--pink   { background: var(--pink-fill);   color: var(--pink-text); }
 
 /* 关键徽章用实心填充 + 形状区分（常驻 / 禁用） */
-.badge--const { background: var(--orange); color: #fff; }
+.badge--const { background: var(--orange-fill); color: var(--orange-text); border: .5px solid var(--orange); }
 .badge--off { background: var(--fill-secondary); color: var(--label-2); }
 
 .tag {

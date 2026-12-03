@@ -151,7 +151,8 @@ function sandboxConfirm(msg, callback, isDanger = false) {
   okBtn.textContent = isDanger ? "删除" : "确定";
   okBtn.onclick = () => { closeAlert(); if (callback) callback(); };
   openScrim(scrim);
-  setTimeout(() => okBtn.focus(), 60);
+  // 危险操作默认落在取消键，避免用户习惯性按 Enter/Space 直接删库。
+  setTimeout(() => (isDanger ? cancelBtn : okBtn).focus(), 60);
 };
 
 /** 应用内输入框（替代原生 prompt） */

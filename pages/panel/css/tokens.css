@@ -162,13 +162,13 @@
   --btn-prominent-disabled: var(--btn-bordered-disabled);
   --btn-tinted-idle: linear-gradient(rgba(0, 0, 0, .1), rgba(0, 0, 0, .1)), linear-gradient(#0088FF, #0088FF);
   --btn-tinted-clicked: linear-gradient(rgba(0, 0, 0, .1), rgba(0, 0, 0, .1)), linear-gradient(#0091FF, #0091FF);
-  --btn-tinted-disabled: linear-gradient(rgba(0, 0, 0, .1), rgba(0, 0, 0, .1)), linear-gradient(#0088FF, #0088FF);
+  --btn-tinted-disabled: var(--btn-bordered-disabled);
   --btn-destructive-idle: linear-gradient(rgba(0, 0, 0, .1), rgba(0, 0, 0, .1)), linear-gradient(#FF383C, #FF383C);
   --btn-destructive-clicked: linear-gradient(rgba(0, 0, 0, .1), rgba(0, 0, 0, .1)), linear-gradient(#FF383C, #FF383C);
-  --btn-destructive-disabled: linear-gradient(rgba(0, 0, 0, .1), rgba(0, 0, 0, .1)), linear-gradient(#FF383C, #FF383C);
+  --btn-destructive-disabled: var(--btn-bordered-disabled);
   --btn-destructive-prominent-idle: #FF383C;
   --btn-destructive-prominent-clicked: linear-gradient(rgba(0, 0, 0, .1), rgba(0, 0, 0, .1)), linear-gradient(#F52F32, #F52F32);
-  --btn-destructive-prominent-disabled: #F52F32;
+  --btn-destructive-prominent-disabled: var(--btn-bordered-disabled);
 
   /* ── 控件填充 / 轨道 / 输入框 / 开关 / 分段控件 ──────────────────── */
   --control-off: rgba(0, 0, 0, .1);   /* 开关关 · 未填充轨道（= fill-primary） */
@@ -362,13 +362,13 @@
   --btn-prominent-disabled: var(--btn-bordered-disabled);
   --btn-tinted-idle: linear-gradient(rgba(255, 255, 255, .14), rgba(255, 255, 255, .14)), linear-gradient(#0091FF, #0091FF);
   --btn-tinted-clicked: var(--btn-tinted-idle);
-  --btn-tinted-disabled: var(--btn-tinted-idle);
+  --btn-tinted-disabled: var(--btn-bordered-disabled);
   --btn-destructive-idle: linear-gradient(rgba(255, 255, 255, .14), rgba(255, 255, 255, .14)), linear-gradient(#FF4245, #FF4245);
   --btn-destructive-clicked: var(--btn-destructive-idle);
-  --btn-destructive-disabled: var(--btn-destructive-idle);
+  --btn-destructive-disabled: var(--btn-bordered-disabled);
   --btn-destructive-prominent-idle: #FF4245;
   --btn-destructive-prominent-clicked: linear-gradient(rgba(255, 255, 255, .1), rgba(255, 255, 255, .1)), linear-gradient(#FF4747, #FF4747);
-  --btn-destructive-prominent-disabled: #FF4747;
+  --btn-destructive-prominent-disabled: var(--btn-bordered-disabled);
 
   /* 深色焦点环：kit 的 global.focusRing 是跨外观的固定 token（0,136,255 两层），
      深色不另造色相；此处显式重定义是为了让深色 block 自带完整焦点语义（C4）。 */

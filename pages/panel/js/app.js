@@ -8,7 +8,7 @@ import { bindOverlayEvents, closeCtxMenu } from "./components/contextmenu.js";
 import { closeCropDialog, handleAvatarFile, recropAvatar } from "./components/cropper.js";
 import { closeAlert, copyText, dismissBanner } from "./components/feedback.js";
 import { initListKeys } from "./components/listkeys.js";
-import { closeModal } from "./components/modal.js";
+import { SCRIM_STACK, closeModal } from "./components/modal.js";
 import { closeSelMenus, enhanceSelects } from "./components/select.js";
 import { discardChanges, filterConfig, initConfigNavObserver, loadGlobalSettings, loadHealth, markDirty, probeDecisionModel, saveAllChanges, scrollToSection, setStreamModeAll, switchTab, syncSidebarBadges } from "./pages/config.js";
 import { archiveMemory, changeMemoryPage, createKnowledgePage, deleteEvalCase, deleteMemory, exportChatLogs, exportMemories, importMemories, loadChatLogs, loadEvalCases, loadEvalSnapshots, loadKnowledgePages, loadMemoryBrowser, onMemorySessionChange, pruneMemories, refreshKnowledgePage, restoreMemory, runEval, saveEvalCase, saveKnowledgePinned, summarizeMemory, showMemoryDetail, showMemorySource, switchMemorySub, testMemoryVectorSearch, toggleMemoryPin } from "./pages/memory.js";
@@ -23,6 +23,15 @@ import { $, debounce, withBusy } from "./utils.js";
 export { ACTIONS, bindEvents, debouncedMemLoad, debouncedWBFilter, debouncedWRLoad, quillInit, saveModal };
 
 /* ── 动作分发表 ────────────────────────────────────────────────────── */
+
+const SCRIM_CLOSERS = {
+  cropScrim: closeCropDialog,
+  alertScrim: closeAlert,
+  exportScrim: closeExportModal,
+  astrbotScrim: closeAstrbotImportModal,
+  textScrim: closeImportTextModal,
+  scrim: closeModal,
+};
 
 const ACTIONS = {
   "tasks-refresh": () => loadTasks(),
@@ -374,17 +383,15 @@ function bindEvents() {
       // 自绘浮层优先于模态：它们挂得最靠前，Esc 应先收起它们
       if (S._ctxOpen) { closeCtxMenu(); return; }
       if (S._selOpen) { const b = S._selOpen.wrap.querySelector(".sel-btn"); closeSelMenus(null); if (b) b.focus({ preventScroll: true }); return; }
-      if ($("#cropScrim")?.classList.contains("is-open")) { closeCropDialog(); return; }
-      if ($("#alertScrim")?.classList.contains("is-open")) { closeAlert(); return; }
-      if ($("#textScrim")?.classList.contains("is-open")) { closeImportTextModal(); return; }
-      if ($("#astrbotScrim")?.classList.contains("is-open")) { closeAstrbotImportModal(); return; }
-      if ($("#scrim")?.classList.contains("is-open")) { closeModal(); return; }
+      const openScrimId = SCRIM_STACK.find(id =>
+        document.getElementById(id)?.classList.contains("is-open"));
+      if (openScrimId) { SCRIM_CLOSERS[openScrimId]?.(); return; }
       return;
     }
     // Tab 循环：有弹层打开时把焦点限制在最上层弹窗内（focus trap）。
     // 必须放在 typing 早返回之前，否则输入框内 Tab 不受约束。
     if (e.key === "Tab") {
-      const scrim = ["cropScrim", "alertScrim", "textScrim", "astrbotScrim", "scrim"]
+      const scrim = SCRIM_STACK
         .map(id => document.getElementById(id))
         .find(s => s && s.classList.contains("is-open"));
       if (scrim) {

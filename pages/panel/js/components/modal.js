@@ -4,7 +4,11 @@ import { closeCtxMenu } from "../components/contextmenu.js";
 import { closeSelMenus } from "../components/select.js";
 import { $, esc } from "../utils.js";
 
-export { EMPTY_ICON, autoSizeModalTextareas, closeModal, closeScrim, openModal, openScrim, renderEmptyState };
+const SCRIM_STACK = Object.freeze([
+  "cropScrim", "alertScrim", "exportScrim", "astrbotScrim", "textScrim", "scrim",
+]);
+
+export { EMPTY_ICON, SCRIM_STACK, autoSizeModalTextareas, closeModal, closeScrim, openModal, openScrim, renderEmptyState };
 
 /* ── D. 模态框 ─────────────────────────────────────────────────────── */
 
@@ -45,7 +49,7 @@ function closeScrim(scrim) {
   setTimeout(() => {
     scrim.classList.remove("is-open", "is-closing");
     // 仍有多层弹层打开时，不解锁滚动、不归还焦点
-    const stillOpen = ["cropScrim", "alertScrim", "textScrim", "astrbotScrim", "scrim"]
+    const stillOpen = SCRIM_STACK
       .some(id => { const s = document.getElementById(id); return s && s.classList.contains("is-open"); });
     if (stillOpen) return;
     const c = $("#content");
