@@ -4,10 +4,10 @@
 #pane-tasks .cfg-row-control > .field { max-width: 100%; }
 #pane-tasks .task-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 #pane-tasks .task-target { max-width: 240px; }
-#pane-tasks .task-id { display: inline-block; margin-left: var(--sp-2); font-size: 11px; line-height: 14px; color: var(--label-2); }
+#pane-tasks .task-id { display: inline-block; margin-left: var(--sp-2); font-size: var(--fs-11); line-height: 14px; color: var(--label-2); }
 #pane-tasks .task-state { min-width: 120px; }
 #pane-tasks .task-result { max-width: 240px; }
-#pane-tasks .task-diagnostic { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; margin: 0; font-size: 13px; line-height: 16px; }
+#pane-tasks .task-diagnostic { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; margin: 0; font-size: var(--fs-13); line-height: 16px; }
 #pane-tasks .task-recovery { margin: 0; padding-left: var(--sp-4); line-height: 16px; overflow-wrap: anywhere; }
 #pane-tasks td:last-child { white-space: nowrap; }
 

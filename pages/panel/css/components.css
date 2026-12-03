@@ -16,7 +16,7 @@
   background: var(--btn-bordered-idle);
   color: var(--label);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   line-height: 16px;
   white-space: nowrap;
@@ -64,7 +64,7 @@
 .btn--destructive-tinted:disabled { background: var(--btn-bordered-disabled); color: var(--label-3); }
 
 /* small 档：高 20px、左右 10px、圆角 5px、字号降到 11px（kit 的 small 档） */
-.btn--sm { height: var(--h-control-sm); padding: 0 10px; font-size: 11px; border-radius: var(--r-btn-sm); }
+.btn--sm { height: var(--h-control-sm); padding: 0 10px; font-size: var(--fs-11); border-radius: var(--r-btn-sm); }
 .btn--block { width: 100%; }
 
 /* 纯图标按钮 —— 边长取 hitTargetMin（24px） */
@@ -109,7 +109,7 @@
   background: transparent;
   color: var(--label);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   line-height: 16px;
   white-space: nowrap;
@@ -162,7 +162,7 @@
 .switch--sm input:checked + .switch-track::after { transform: translateX(14px); }
 
 /* 复选：kit 的 regular 复选框是 16×16、圆角 5.5px（不是 18×18 / 4px） */
-.check { display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer; font-size: 13px; }
+.check { display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer; font-size: var(--fs-13); }
 .check input {
   appearance: none;
   width: 16px; height: 16px;
@@ -207,7 +207,7 @@
   background: var(--input-bg);
   color: var(--label);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   transition: border-color var(--dur-micro) var(--ease-standard),
               box-shadow var(--dur-micro) var(--ease-standard),
               background var(--dur-micro) var(--ease-standard);
@@ -282,7 +282,7 @@ select.field:focus-visible {
   background: var(--input-bg);
   color: var(--label);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   transition: border-color var(--dur-micro) var(--ease-standard),
               box-shadow var(--dur-micro) var(--ease-standard),
@@ -354,7 +354,7 @@ select.field:focus-visible {
 .slider-value {
   min-width: 34px;
   text-align: right;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   color: var(--label-2);
   font-variant-numeric: tabular-nums;
@@ -383,7 +383,7 @@ select.field:focus-visible {
   background: transparent;
   color: var(--label);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 .tagfield input:focus { outline: none; }
 
@@ -413,14 +413,14 @@ select.field:focus-visible {
 .form-group > label {
   display: block;
   margin-bottom: 5px;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   color: var(--label-2);
 }
 .hint {
   display: block;
   margin-top: 5px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 15px;
   color: var(--label-3);
 }
@@ -509,7 +509,7 @@ select.field:focus-visible {
 .ext-big-caret[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .ext-big-meta {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--label-3);
   font-variant-numeric: tabular-nums;
 }
@@ -560,7 +560,7 @@ select.field:focus-visible {
 .ext-group-caret[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .ext-group-meta {
   flex: none;
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--label-3);
   font-variant-numeric: tabular-nums;
 }
@@ -575,7 +575,7 @@ select.field:focus-visible {
 .ext-group-docs .check { min-height: var(--h-row); padding: 0 var(--sp-2); border-radius: var(--r-row); }
 .ext-group-docs .check:hover { background: var(--fill-quaternary); }
 .ext-group-docs .check .nowrap { overflow: hidden; text-overflow: ellipsis; }
-.ext-doc-meta { margin-left: auto; padding-left: var(--sp-2); flex: none; font-size: 11px; color: var(--label-3); }
+.ext-doc-meta { margin-left: auto; padding-left: var(--sp-2); flex: none; font-size: var(--fs-11); color: var(--label-3); }
 
 /* ── 7. 分组列表与卡片 ───────────────────────────────────────────────
    HIG 的「内缩分组列表」是配置类界面的主力形态：卡片承载一组相关行，
@@ -604,8 +604,16 @@ select.field:focus-visible {
   cursor: default;
 }
 .card-head h3, .card-head h4 { flex: none; }
-.card-head .card-head-sub { font-size: 13px; font-weight: 400; color: var(--label-3); }
+.card-head .card-head-sub { font-size: var(--fs-13); font-weight: 400; color: var(--label-3); }
 .card-head .card-head-spacer { flex: 1; }
+/* 卡片头操作统一按 small 档：动态模板偶尔漏写 .btn--sm，不能把 toolbar
+   的 24px 规格带进 28px 行高的标题带。图标按钮另走 .icon-btn 的命中尺寸。 */
+.card-head .btn:not(.icon-btn) {
+  height: var(--h-control-sm);
+  padding: 0 10px;
+  font-size: var(--fs-11);
+  border-radius: var(--r-btn-sm);
+}
 
 /* 卡片正文：固定展示，不做折叠动画。
    早期用 grid-template-rows 0fr→1fr 实现可折叠高度，配置页已不再折叠
@@ -626,7 +634,7 @@ select.field:focus-visible {
 .card-body-inner { padding: 0 var(--sp-4) var(--sp-4); }
 
 /* 列表行描述 */
-.row-desc { margin-top: 2px; font-size: 12px; line-height: 15px; color: var(--label-2); }
+.row-desc { margin-top: 2px; font-size: var(--fs-12); line-height: 15px; color: var(--label-2); }
 
 /* 行内提示块 */
 .note {
@@ -635,7 +643,7 @@ select.field:focus-visible {
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-sm);
   background: var(--fill-quaternary);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 15px;
   color: var(--label-2);
 }
@@ -646,7 +654,7 @@ select.field:focus-visible {
 /* 卡片内的分区小标题 */
 .group-title {
   margin: var(--sp-5) 0 var(--sp-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 500;
   letter-spacing: .02em;
   color: var(--label-3);
@@ -659,16 +667,16 @@ select.field:focus-visible {
 table.data {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 table.data th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-raised);
   padding: var(--sp-2) var(--sp-3);
   background: var(--bg-secondary);
   color: var(--label-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -743,7 +751,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 .pager-bar {
   position: sticky;
   bottom: 0;
-  z-index: 15;
+  z-index: var(--z-table-foot);
   flex: none;
   background: var(--glass-toolbar-bg);
   -webkit-backdrop-filter: blur(var(--glass-blur-toolbar)) saturate(180%);
@@ -757,7 +765,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 /* 分页栏已自带上下内边距，.pager 的 margin-top 会把它顶高一截，
    算出的可用高度跟着偏小、每页少放一行。 */
 .pager-bar .pager { margin-top: 0; }
-.pager-info { font-size: 13px; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.pager-info { font-size: var(--fs-13); color: var(--label-3); font-variant-numeric: tabular-nums; }
 .pager-nav { display: flex; gap: 6px; }
 /* 页面级分页栏的四个按钮定宽等高：文字「首页 / 上一页 / 下一页 / 末页」
    宽度不同，不定宽的话「下一页」的 X 会随按钮内容漂移，连点会点偏。
@@ -798,7 +806,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   border-radius: var(--r-xs);
   background: var(--fill-tertiary);
   color: var(--label-2);
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -827,7 +835,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   border-radius: var(--r-pill);
   background: var(--fill-tertiary);
   color: var(--label-2);
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 1;
   white-space: nowrap;
   overflow: hidden;
@@ -842,7 +850,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   border-radius: 50%;
   background: var(--fill-primary);
   color: var(--label-2);
-  font-size: 11px;
+  font-size: var(--fs-11);
   line-height: 1;
   cursor: pointer;
   transition: background var(--dur-micro) var(--ease-standard);
@@ -866,8 +874,8 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   text-align: center;
 }
 .empty-state .icon { color: var(--label-3); margin-bottom: var(--sp-2); }
-.empty-title { font-size: 15px; font-weight: 600; }
-.empty-desc { font-size: 13px; color: var(--label-3); max-width: 380px; line-height: 16px; }
+.empty-title { font-size: var(--fs-15); font-weight: 600; }
+.empty-desc { font-size: var(--fs-13); color: var(--label-3); max-width: 380px; line-height: 16px; }
 .empty-extra { margin-top: var(--sp-3); }
 
 .skeleton {
@@ -879,7 +887,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   animation: shimmer 1.4s ease-in-out infinite;
 }
 @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
-.skeleton-card { height: 108px; border-radius: var(--r-lg); }
+.skeleton-card { height: 108px; border-radius: var(--r-md); box-shadow: var(--shadow-1); }
 .skeleton-row { height: 44px; border-radius: var(--r-sm); }
 
 /* macOS NSProgressIndicator 风格：8 片花瓣 + 离散步进旋转（非连续弧线） */
@@ -927,7 +935,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 .page-head-bar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-sticky);
   padding: var(--sp-4) 0 var(--sp-2);
   background: var(--glass-toolbar-bg);
   -webkit-backdrop-filter: blur(var(--glass-blur-toolbar)) saturate(180%);
@@ -955,8 +963,8 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   margin-bottom: var(--sp-2);
   flex-wrap: wrap;
 }
-.page-head h2 { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
-.page-head .page-sub { font-size: 13px; color: var(--label-3); }
+.page-head h2 { font-size: var(--fs-26); font-weight: 700; letter-spacing: -.02em; }
+.page-head .page-sub { font-size: var(--fs-13); color: var(--label-3); }
 
 /* 统计条：一行紧凑数字，弱化到辅助层级 */
 .stats {
@@ -966,7 +974,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   flex-wrap: wrap;
   min-height: 20px;   /* 骨架屏(14px) → 文字行(19.5px) 切换时不推动下方工具栏 */
   margin-bottom: var(--sp-4);
-  font-size: 13px;
+  font-size: var(--fs-13);
   color: var(--label-2);
   font-variant-numeric: tabular-nums;
 }
@@ -978,7 +986,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 .toolbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -1051,7 +1059,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   border-radius: var(--r-pill);
   background: var(--accent-tint);
   color: var(--accent-text);
-  font-size: 11px;
+  font-size: var(--fs-11);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1061,3 +1069,19 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 
 /* 忙碌态（非表单控件容器用）：视觉上淡化并屏蔽交互，不改动内容与高度 */
 .is-busy { opacity: .6; pointer-events: none; }
+
+/* 工具类权重兜底：base.css 先于组件样式加载，显式工具类遇到同权重或
+   更高权重的组件默认值会被盖掉。这里只补本次迁移实际用到的组合。 */
+.form-group.m-0 { margin: 0; }
+.form-group.mb-0 { margin-bottom: 0; }
+.row-desc.mt-2 { margin-top: var(--sp-2); }
+.hint.t-danger { color: var(--red-text); }
+.hint.mt-3 { margin-top: var(--sp-3); }
+.check.cursor-default { cursor: default; }
+.check input.mt-1 { margin-top: var(--sp-1); }
+.field.w-150 { width: 150px; }
+.form-row > .form-group.flex-2 { flex: 2; }
+.cfg-inline .field.max-w-none,
+.cfg-field .field.max-w-none { max-width: none; }
+.card-body-inner > .mb-2 { margin-bottom: var(--sp-2); }
+.card-body-inner > .mb-3 { margin-bottom: var(--sp-3); }

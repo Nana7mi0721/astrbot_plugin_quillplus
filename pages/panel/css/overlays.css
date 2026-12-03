@@ -25,7 +25,7 @@
 /* 模态：macOS sheet 语义 —— 自顶部（标题栏下方）向下垂落 + 淡入，出场更快 */
 .modal {
   width: 100%;
-  max-width: 620px;
+  max-width: var(--w-modal);
   height: min(calc(100vh - 80px), calc(var(--modal-body-h) + 112px));
   display: flex;
   flex-direction: column;
@@ -40,7 +40,10 @@
 }
 .scrim.is-open .modal { transform: translateY(0) scale(1); opacity: 1; }
 .scrim.is-closing .modal { transform: translateY(-8px) scale(.99); opacity: 0; transition-duration: var(--dur-exit); }
-.modal--sm { max-width: 420px; }
+.modal--sm { max-width: var(--w-modal-sm); }
+#groupRecentScrim .modal { width: min(var(--w-modal-md), 100%); max-width: var(--w-modal-md); }
+#usageSettingsScrim .modal { width: min(var(--w-modal), 100%); max-width: var(--w-modal); }
+#usageTrendScrim .modal { width: min(var(--w-modal-lg), 100%); max-width: var(--w-modal-lg); }
 /* 内容少的弹窗（如「由人格导入」）：贴合内容高度，别在底部留一大片空白。
    macOS sheet 语义就是「窗口包住内容」，固定高度只适合内容会撑满的表单。 */
 .modal--hug {
@@ -55,7 +58,7 @@
   padding: var(--sp-4) var(--sp-5);
   border-bottom: .5px solid var(--separator);
 }
-.modal-head h2 { flex: 1; font-size: 17px; }
+.modal-head h2 { flex: 1; font-size: var(--fs-17); }
 .modal-body {
   flex: 1;
   min-height: var(--modal-body-h);
@@ -71,13 +74,16 @@
   border-top: .5px solid var(--separator);
   background: var(--bg-secondary);
 }
+/* 底栏保持 8px 节奏与默认 24px 控件高度；危险操作靠 .grow 推到左端，
+   主操作留在右侧，避免危险按钮与确认按钮贴在一起。 */
+.modal-foot > .grow { flex: 1 1 0; }
 /* 危险操作：标题与按钮用系统红，并配有输入确认词 */
 .danger-box {
   padding: var(--sp-3);
   border-radius: var(--r-sm);
   background: var(--red-fill);
   color: var(--red-text);
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 16px;
 }
 
@@ -94,11 +100,12 @@
   box-shadow: var(--shadow-panel);
   text-align: center;
 }
-.alert-title { font-size: 15px; font-weight: 600; margin-bottom: 3px; }
-.alert-msg { font-size: 13px; line-height: 16px; color: var(--label-2); }
+.alert-title { font-size: var(--fs-15); font-weight: 600; margin-bottom: 3px; }
+.alert-msg { font-size: var(--fs-13); line-height: 16px; color: var(--label-2); }
 .alert-body { margin: var(--sp-3) 0 0; text-align: left; }
 .alert-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-4); }
-.alert-actions .btn { flex: 1; }
+/* 取消与确认等宽，长按钮文案不把另一枚挤窄。 */
+.alert-actions .btn { flex: 1 1 0; min-width: 0; }
 
 /* 提示横幅（取代原先常暗色 toast）
    HIG：不要仅为告知信息就打断用户；错误常驻待用户关闭，成功短暂停留。 */
@@ -107,7 +114,7 @@
   top: var(--sp-3);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 200;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -125,7 +132,7 @@
   -webkit-backdrop-filter: blur(var(--glass-blur-notification)) saturate(180%);
   backdrop-filter: blur(var(--glass-blur-notification)) saturate(180%);
   box-shadow: var(--shadow-panel);
-  font-size: 13px;
+  font-size: var(--fs-13);
   pointer-events: auto;
   transform: translateY(-14px) scale(.98);
   opacity: 0;
@@ -146,7 +153,7 @@
   background: none;
   color: var(--accent-text);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 600;
   cursor: pointer;
   padding: 2px 4px;
@@ -173,7 +180,7 @@
   position: fixed;
   left: 50%;
   bottom: var(--sp-5);
-  z-index: 70;
+  z-index: var(--z-actionbar);
   display: flex;
   align-items: center;
   gap: var(--sp-3);
@@ -189,14 +196,14 @@
   transition: transform var(--dur-enter) var(--ease-enter), opacity var(--dur-micro) var(--ease-standard);
 }
 .actionbar.is-visible { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
-.actionbar-text { font-size: 13px; font-weight: 500; color: var(--label-2); white-space: nowrap; }
+.actionbar-text { font-size: var(--fs-13); font-weight: 500; color: var(--label-2); white-space: nowrap; }
 .actionbar-text .dot { display: inline-block; margin-right: 5px; vertical-align: 1px; }
 
 .to-top {
   position: fixed;
   right: var(--sp-5);
   bottom: var(--sp-5);
-  z-index: 65;
+  z-index: var(--z-back-to-top);
   width: 36px; height: 36px;
   border: none;
   border-radius: var(--r-pill);

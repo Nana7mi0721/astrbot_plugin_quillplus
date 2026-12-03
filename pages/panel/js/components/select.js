@@ -138,8 +138,12 @@ function enhanceSelectAsSegmented(sel) {
     三档令牌（--w-ctl / --w-wide），否则 JS 与 CSS 两处定义会再次分叉。 */
 function applySelWidth(sel, wrap) {
   const inlineW = (sel.style.width || "").trim();
-  if (inlineW && inlineW !== "auto") { wrap.style.width = inlineW; return; }   // modeSelect: 150px
+  if (inlineW && inlineW !== "auto") { wrap.style.width = inlineW; return; }   // 显式内联宽度
   if (inlineW === "auto") return;                                              // #wrCat：按内容收缩
+  // 页面也可能用 .w-150 这类工具类表达宽度。原生 select 增强后会被隐藏，
+  // 包装层必须继承同一宽度意图，否则会退回 100% 把操作区撑满。
+  const widthClass = [...sel.classList].find(name => /^w-(?:\d+|full)$/.test(name));
+  if (widthClass) { wrap.classList.add(widthClass); return; }
   wrap.style.width = "100%";
 }
 

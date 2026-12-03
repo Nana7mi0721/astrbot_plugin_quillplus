@@ -85,7 +85,7 @@
   background: var(--input-bg);
   color: var(--label);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   line-height: 16px;
   text-align: left;
   cursor: pointer;
@@ -113,7 +113,7 @@
    就开在模态框内，层级不够会被遮罩盖住。 */
 .sel-menu, .ctx-menu {
   position: fixed;
-  z-index: 140;
+  z-index: var(--z-menu);
   min-width: 120px;
   padding: var(--sp-1);
   border-radius: var(--r-menu);
@@ -151,7 +151,7 @@
   background: transparent;
   color: var(--label);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   text-align: left;
   cursor: pointer;
 }
@@ -170,7 +170,7 @@
 .ctx-menu { min-width: 188px; max-width: 320px; }
 .ctx-item--danger { color: var(--red-text); }
 .ctx-item--danger:hover, .ctx-item--danger:focus { background: var(--btn-destructive-idle); color: var(--on-accent); }
-.ctx-kbd { margin-left: auto; padding-left: var(--sp-3); color: var(--label-3); font-size: 11px; }
+.ctx-kbd { margin-left: auto; padding-left: var(--sp-3); color: var(--label-3); font-size: var(--fs-11); }
 .ctx-item:hover .ctx-kbd, .ctx-item:focus .ctx-kbd { color: var(--on-accent); }
 .ctx-sep { height: .5px; margin: var(--sp-1) 0; background: var(--separator); }
 
@@ -198,7 +198,7 @@
   background: transparent;
   color: var(--label);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-13);
   font-weight: 500;
   line-height: 16px;
   white-space: nowrap;
@@ -229,3 +229,27 @@
 }
 /* roving tabindex 的焦点环沿用全局 :focus-visible，无需另加规则；
    聚焦卡片本身会命中既有 :focus-within 规则，自动显现行内操作按钮。 */
+
+/* 触屏没有 hover，行内操作必须常显；桌面端仍由 .72 → 1 的悬停反馈表达层级。 */
+@media (hover: none), (pointer: coarse) {
+  .wr-card-foot .wr-actions,
+  .wb-entry-actions,
+  .persona-card .persona-actions { opacity: 1; }
+}
+
+/* 窄窗口收为图标导航：与原先 usage.css 内的规则等价，全局生效。 */
+@media (max-width: 760px) {
+  .sidebar { width: 56px; }
+  .sidebar-head { padding: var(--sp-3); }
+  .sidebar-nav { padding: var(--sp-2); }
+  .sidebar-title, .sidebar-ver, .sl-badge, .sidebar-label, .sidebar-foot { display: none; }
+  .sl-item { padding: 0; justify-content: center; }
+  .sl-item-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

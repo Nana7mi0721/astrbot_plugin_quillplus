@@ -1,5 +1,5 @@
 /* 会话组：列表为主，新建/编辑使用通用模态框；不在页面常驻建组表单。 */
-#pane-groups .group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--sp-4); margin-top: var(--sp-4); }
+#pane-groups .group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: var(--sp-4); margin-top: var(--sp-4); }
 #pane-groups .group-card .card-head h3 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #pane-groups .group-card-title { appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
 #pane-groups .group-card-title:hover { color: var(--accent-text); }
@@ -15,12 +15,12 @@
 
 /* 模态框内的建组表单 */
 .group-modal-form .group-choices { min-width: 0; border: 0; padding: 0; margin: 0; }
-.group-modal-form .group-title { display: block; padding: 0; margin: 0 0 var(--sp-2); font-size: 13px; line-height: 16px; font-weight: 600; color: var(--label-1); }
+.group-modal-form .group-title { display: block; padding: 0; margin: 0 0 var(--sp-2); font-size: var(--fs-13); line-height: 16px; font-weight: 600; color: var(--label-1); }
 .group-modal-form .group-member-list { max-height: 260px; overflow-y: auto; border-top: .5px solid var(--separator); padding-right: var(--sp-2); }
 .group-modal-form .group-modal-preview { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-4); }
 .group-modal-form .group-preview,
 #pane-groups .group-preview,
-.group-dialog .group-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; margin: var(--sp-2) 0 0; padding: var(--sp-3); border-radius: var(--r-sm); background: var(--fill-quaternary); color: var(--label-2); font-size: 13px; line-height: 16px; }
+#groupRecentScrim .group-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; margin: var(--sp-2) 0 0; padding: var(--sp-3); border-radius: var(--r-sm); background: var(--fill-quaternary); color: var(--label-2); font-size: var(--fs-13); line-height: 16px; }
 .group-modal-form .group-preview { max-height: 200px; }
 
 .group-member { padding: var(--sp-2) 0; border-bottom: .5px solid var(--separator); overflow-wrap: anywhere; }
@@ -29,14 +29,7 @@
 .group-member.check { display: flex; min-height: var(--h-control); align-items: flex-start; line-height: 16px; }
 .group-member .check input { margin-top: var(--sp-1); }
 .group-member .check > span { min-width: 0; }
-.group-member small { display: block; color: var(--label-2); font-size: 11px; line-height: 14px; }
+.group-member small { display: block; color: var(--label-2); font-size: var(--fs-11); line-height: 14px; }
 .group-history { margin: var(--sp-1) 0 0 var(--sp-6); }
 .group-member:has(input:disabled) { color: var(--label-2); }
 .group-preview:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-
-/* 近期消息弹窗 */
-.group-dialog { position: fixed; inset: 0; margin: auto; width: min(720px, calc(100vw - 48px)); max-height: min(720px, calc(100vh - 64px)); padding: 0; border: 0; border-radius: var(--r-lg); background: var(--bg-primary); color: var(--label); box-shadow: var(--shadow-window); }
-.group-dialog::backdrop { background: var(--scrim); }
-.group-dialog-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-4); border-bottom: .5px solid var(--separator); }
-.group-dialog-head h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
-.group-dialog-body { max-height: calc(100vh - 200px); overflow: auto; padding: var(--sp-4); }

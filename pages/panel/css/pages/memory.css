@@ -12,8 +12,8 @@
   background: var(--bg-primary);
   box-shadow: var(--shadow-1);
 }
-.dash-value { font-size: 26px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.dash-label { margin-top: 2px; font-size: 12px; color: var(--label-3); }
+.dash-value { font-size: var(--fs-26); font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.dash-label { margin-top: 2px; font-size: var(--fs-12); color: var(--label-3); }
 .dash-track {
   margin-top: var(--sp-3);
   height: 4px;
@@ -41,8 +41,20 @@
   align-items: baseline;
   gap: var(--sp-2);
   padding: 5px 0;
-  font-size: 13px;
+  font-size: var(--fs-13);
 }
 .prov-row + .prov-row { border-top: .5px solid var(--separator); }
-.prov-key { flex: none; width: 92px; color: var(--label-3); font-size: 12px; }
+.prov-key { flex: none; width: 92px; color: var(--label-3); font-size: var(--fs-12); }
 .prov-val { flex: 1; min-width: 0; word-break: break-all; }
+
+/* 七段子导航在窄屏优先换行；高度随行数增长，避免整条控件被顶出内容区。 */
+@media (max-width: 760px) {
+  .seg-nav .segmented {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    flex-wrap: wrap;
+  }
+  .seg-nav .segmented > button { flex: 1 1 auto; min-height: var(--h-control); }
+}

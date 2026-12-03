@@ -1,6 +1,6 @@
 import { loadTasks, cancelTask, inspectScope } from "./pages/tasks.js";
-import { loadGroups, editGroup, previewGroup, saveGroup, archiveGroup, showGroupRecent, linkGroupActors } from "./pages/groups.js";
-import { loadUsage, usagePage, clearUsage } from "./pages/usage.js";
+import { loadGroups, editGroup, previewGroup, saveGroup, archiveGroup, showGroupRecent, closeGroupRecent, linkGroupActors } from "./pages/groups.js";
+import { loadUsage, usagePage, clearUsage, closeUsageSettings, closeUsageTrend } from "./pages/usage.js";
 /* app.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "./state.js";
 import { backupExport, backupRestore } from "./components/backup.js";
@@ -27,6 +27,9 @@ export { ACTIONS, bindEvents, debouncedMemLoad, debouncedWBFilter, debouncedWRLo
 const SCRIM_CLOSERS = {
   cropScrim: closeCropDialog,
   alertScrim: closeAlert,
+  usageTrendScrim: closeUsageTrend,
+  usageSettingsScrim: closeUsageSettings,
+  groupRecentScrim: closeGroupRecent,
   exportScrim: closeExportModal,
   astrbotScrim: closeAstrbotImportModal,
   textScrim: closeImportTextModal,
@@ -40,7 +43,8 @@ const ACTIONS = {
   "group-edit": el => editGroup(el.dataset.id),
   "group-preview": () => previewGroup(),
   "group-save": () => saveGroup(),
-  "group-recent-close": () => $("#group-recent-dialog")?.close(),
+  "group-recent-close": () => closeGroupRecent(),
+  "group-recent-scrim": (el, e) => { if (e.target === el) closeGroupRecent(); },
   "group-archive": el => archiveGroup(el.dataset.id),
   "group-recent": el => showGroupRecent(el.dataset.id),
   "group-actors-link": () => linkGroupActors(),
@@ -51,7 +55,11 @@ const ACTIONS = {
   "usage-refresh": () => loadUsage(),
   "usage-prev": () => usagePage(-1),
   "usage-next": () => usagePage(1),
-  "usage-clear": () => clearUsage(),
+  "usage-settings-close": () => closeUsageSettings(),
+  "usage-settings-scrim": (el, e) => { if (e.target === el) closeUsageSettings(); },
+  "usage-trend-close": () => closeUsageTrend(),
+  "usage-trend-scrim": (el, e) => { if (e.target === el) closeUsageTrend(); },
+  "usage-clear": () => { closeUsageSettings(); clearUsage(); },
   // 通用
   "tab": (el) => switchTab(el.dataset.tab),
   "to-top": () => $("#content")?.scrollTo({ top: 0, behavior: "smooth" }),
@@ -574,6 +582,15 @@ async function quillInit() {
         });
       }
     } catch (_) { /* 旧版 bridge 无 getContext 时忽略 */ }
+  } else if (!document.documentElement.hasAttribute("data-theme")) {
+    // 直连面板没有宿主主题桥：跟随系统深浅色，宿主页面存在时不抢配置。
+    const media = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+    if (media) {
+      const apply = () => document.documentElement.setAttribute(
+        "data-theme", media.matches ? "dark" : "light");
+      apply();
+      if (media.addEventListener) media.addEventListener("change", apply);
+    }
   }
 
   // 版本徽章与健康度（顺带首屏拿到版本号）

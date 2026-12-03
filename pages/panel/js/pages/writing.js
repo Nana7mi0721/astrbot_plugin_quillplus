@@ -308,11 +308,11 @@ async function openWRModal(entryId) {
   $("#modalTitle").textContent = entryId ? "编辑条目" : "新建条目";
   $("#modalBody").innerHTML = `
     <div class="form-row">
-      <div class="form-group" style="flex:2">
+      <div class="form-group flex-2">
         <label for="wrEid">条目 ID</label>
         <input class="field" type="text" id="wrEid" value="${esc(data.entry_id || "")}" ${entryId ? "readonly" : ""} placeholder="唯一标识，如 forest_scene">
       </div>
-      <div class="form-group" style="flex:1">
+      <div class="form-group flex-1">
         <label for="wrCat">分类</label>
         <input class="field" type="text" id="wrCat" value="${esc(data.category || "")}" placeholder="如 场景">
       </div>
@@ -429,12 +429,12 @@ function renderWRPresetBody() {
   const dimLabel = Object.fromEntries(dims.map(d => [d.id, d.label]));
   const row = (id, name, desc, choices) => {
     const pick = choices
-      ? `<div class="fs-12 t3" style="margin-top:2px">${Object.entries(choices).map(([dim, eid]) => `${esc(dimLabel[dim] || dim)}：${esc(eid)}`).join(" · ")}</div>`
+      ? `<div class="fs-12 t3 mt-1">${Object.entries(choices).map(([dim, eid]) => `${esc(dimLabel[dim] || dim)}：${esc(eid)}`).join(" · ")}</div>`
       : "";
-    return `<label class="check" style="align-items:flex-start;gap:var(--sp-2);padding:var(--sp-2) 0;border-bottom:1px solid var(--border)">
-      <input type="radio" name="wr-preset-choice" value="${esc(id)}" ${current === id ? "checked" : ""} style="margin-top:3px">
-      <span style="display:block">
-        <span style="font-weight:600">${esc(name)}</span>
+    return `<label class="check" style="align-items:flex-start;gap:var(--sp-2);padding:var(--sp-2) 0;border-bottom:1px solid var(--separator)">
+      <input type="radio" name="wr-preset-choice" value="${esc(id)}" ${current === id ? "checked" : ""} class="mt-1">
+      <span class="block">
+        <span class="fw-600">${esc(name)}</span>
         <div class="fs-12 t3">${esc(desc || "")}</div>
         ${pick}
       </span>
@@ -446,7 +446,7 @@ function renderWRPresetBody() {
   $("#modalBody").innerHTML = `
     <p class="hint">同一维度只注入一条素材，避免相反文风指令同时出现。启用后，同维度其余素材不再参与常驻与关键词匹配。此选择全局生效；角色卡可在「角色卡 → 高级扩展」单独覆盖。</p>
     ${loadErr}
-    <div style="max-height:52vh;overflow:auto">
+    <div class="scroll-y" style="max-height:52vh">
       ${row("", "关闭预设（仅按关键词匹配素材）", "不固定任何文风维度", null)}
       ${presets.map(p => row(p.id, p.name, p.description, p.choices)).join("")}
     </div>`;
@@ -476,7 +476,7 @@ function openWRTestModal() {
   $("#alertMsg").textContent = "输入一段文本，查看会命中哪些素材条目。";
   $("#alertBody").innerHTML =
     `<textarea class="field field--wide" id="wrTestInput" rows="4" placeholder="在此粘贴一段正文……"></textarea>
-     <div id="wrTestResult" style="margin-top:var(--sp-3);max-height:280px;overflow:auto"></div>`;
+     <div id="wrTestResult" class="mt-3 scroll-y" style="max-height:280px"></div>`;
   const okBtn = $("#alertOk");
   const cancelBtn = $("#alertCancel");
   cancelBtn.hidden = false;
@@ -503,7 +503,7 @@ function openWRTestModal() {
           </div>`).join("")
         : '<div class="fs-13 t3">未匹配到任何条目</div>';
     } catch (e) {
-      box.innerHTML = `<div class="fs-13" style="color:var(--red-text)">匹配失败：${esc(e.message)}</div>`;
+      box.innerHTML = `<div class="fs-13 t-danger">匹配失败：${esc(e.message)}</div>`;
     } finally { okBtn.disabled = false; }
   };
   openScrim(scrim);

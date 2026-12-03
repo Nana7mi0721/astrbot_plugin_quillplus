@@ -95,7 +95,7 @@ function _sessionLabel(s) {
 
 function _renderEmpty(enabled) {
   $("#traceList").innerHTML = enabled
-    ? '<div class="t3" style="text-align:center;padding:var(--sp-5)">暂无追踪记录——发起一轮对话后点「刷新」。</div>'
+    ? '<div class="t3 tc p-5">暂无追踪记录——发起一轮对话后点「刷新」。</div>'
     : '<div class="note">注入追踪已关闭（配置 → 系统与安全 → 调试与维护 → 启用注入追踪）。当前零采集零记录，开启后下一轮对话开始记录。</div>';
 }
 
@@ -104,7 +104,7 @@ async function _loadTurns() {
   const box = $("#traceList");
   if (!box) return;
   if (!target) { _renderEmpty(true); return; }
-  box.innerHTML = '<div class="skeleton" style="width:300px"></div>';
+  box.innerHTML = '<div class="skeleton w-300"></div>';
   try {
     const data = await api(`/trace/recent?target=${encodeURIComponent(target)}&limit=${TRACE_LIMIT}`);
     _renderTurns(data.items || [], !!data.enabled);
@@ -183,7 +183,7 @@ function _funnelCell(m) {
 function _moduleTable(t) {
   const mods = t.module_results || [];
   if (!mods.length) {
-    return '<div class="t3 fs-12" style="margin-bottom:var(--sp-2)">（无模块记录——未激活轮只经过上下文恢复）</div>';
+    return '<div class="t3 fs-12 mb-2">（无模块记录——未激活轮只经过上下文恢复）</div>';
   }
   const rows = mods.map(m => {
     const state = m.error
@@ -210,7 +210,7 @@ function _moduleTable(t) {
     </tr>`;
   }).join("");
   return `<div class="table-wrap"><table class="data">
-    <thead><tr><th>模块</th><th style="width:96px">状态</th><th style="width:76px">漏斗</th><th style="width:64px">耗时</th><th>命中 / 近失明细</th></tr></thead>
+    <thead><tr><th>模块</th><th class="w-96">状态</th><th class="w-76">漏斗</th><th class="w-64">耗时</th><th>命中 / 近失明细</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
 
@@ -270,7 +270,7 @@ function _truncEvents(t) {
     return `<div class="fs-12">${where}${esc(kind)}${sec} −${e.dropped_chars ?? "?"} 字符${extra}</div>`;
   }).join("");
   return `<div class="trace-trunc">
-    <div class="fs-12" style="margin-bottom:var(--sp-1)"><span class="t3">裁剪事件（${evs.length}）：</span></div>
+    <div class="fs-12 mb-1"><span class="t3">裁剪事件（${evs.length}）：</span></div>
     ${rows}
   </div>`;
 }
@@ -286,12 +286,12 @@ function _preview(t, opts = {}) {
       ? `<pre class="trace-preview-text">${esc(s.text)}</pre>`
       : '<div class="t3 fs-12">（内容略）</div>';
     return `<div class="trace-preview-sec">
-      <div class="fs-12" style="margin-bottom:var(--sp-1)"><span class="mono">${esc(s.name)}</span> <span class="t3">${s.chars ?? 0} 字符</span></div>
+      <div class="fs-12 mb-1"><span class="mono">${esc(s.name)}</span> <span class="t3">${s.chars ?? 0} 字符</span></div>
       ${note}${text}
     </div>`;
   }).join("");
   return `<div class="trace-preview">
-    <div class="row-wrap" style="margin-bottom:var(--sp-2)">
+    <div class="row-wrap mb-2">
       <span class="fs-12"><span class="t3">脱敏预览（分段；RAG 检索段不展示原文）：</span></span>
       <span class="grow"></span>
       <button type="button" class="btn btn--sm btn--gray" data-action="trace-copy-preview" data-target="${esc(copyTarget)}">复制全部段落文本</button>
@@ -367,7 +367,7 @@ async function runLint(el) {
           <span class="fs-12">${f.worldbook ? `<span class="mono t3">${esc(f.worldbook)}</span> / ` : ""}<b>${esc(f.title)}</b></span>
           <span class="fs-12 t3">${esc(f.detail)}</span>
         </div>`).join("");
-      box.innerHTML = `<div style="margin-bottom:var(--sp-2)">${chips}</div>${rows}`;
+      box.innerHTML = `<div class="mb-2">${chips}</div>${rows}`;
     } catch (e) {
       box.innerHTML = `<div class="note">体检失败：${esc(e.message || String(e))}</div>`;
     }

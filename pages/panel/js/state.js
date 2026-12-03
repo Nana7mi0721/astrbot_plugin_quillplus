@@ -30,6 +30,7 @@ export const S = {
   _ragConfigAt: 0,
   _rawConfig: {},
   _scrollLockTop: 0,
+  _scrollLockTab: "wr",
   _selOpen: null,
   _wbEntryTagInput: null,
   _wbOnlyConst: false,

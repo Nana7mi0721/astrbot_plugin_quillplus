@@ -111,17 +111,17 @@
     <nav class="sidebar-nav" id="sidebarNav" aria-label="主导航">
       <div class="sidebar-group">
         <div class="sidebar-label">内容</div>
-        <button type="button" class="sl-item is-selected" data-tab="wr" aria-current="page">
+        <button type="button" class="sl-item is-selected" data-tab="wr" aria-current="page" title="写作素材库（Alt+1）">
           <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>
           <span class="sl-item-label">写作素材库</span>
           <span class="sl-badge" id="badge-wr" hidden>0</span>
         </button>
-        <button type="button" class="sl-item" data-tab="wb">
+        <button type="button" class="sl-item" data-tab="wb" title="世界书（Alt+2）">
           <svg class="icon" aria-hidden="true"><use href="#i-books"/></svg>
           <span class="sl-item-label">世界书</span>
           <span class="sl-badge" id="badge-wb" hidden>0</span>
         </button>
-        <button type="button" class="sl-item" data-tab="persona">
+        <button type="button" class="sl-item" data-tab="persona" title="角色卡（Alt+3）">
           <svg class="icon" aria-hidden="true"><use href="#i-person"/></svg>
           <span class="sl-item-label">角色卡</span>
           <span class="sl-badge" id="badge-persona" hidden>0</span>
@@ -129,12 +129,12 @@
       </div>
       <div class="sidebar-group">
         <div class="sidebar-label">知识系统</div>
-        <button type="button" class="sl-item" data-tab="rag">
+        <button type="button" class="sl-item" data-tab="rag" title="文档知识库（Alt+4）">
           <svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg>
           <span class="sl-item-label">文档知识库</span>
           <span class="sl-badge" id="badge-rag" hidden>0</span>
         </button>
-        <button type="button" class="sl-item" data-tab="memory">
+        <button type="button" class="sl-item" data-tab="memory" title="动态记忆（Alt+5）">
           <svg class="icon" aria-hidden="true"><use href="#i-brain"/></svg>
           <span class="sl-item-label">动态记忆</span>
           <span class="sl-badge" id="badge-memory" hidden>0</span>
@@ -142,8 +142,8 @@
       </div>
       <div class="sidebar-group">
         <div class="sidebar-label">系统</div>
-        <button type="button" class="sl-item" data-tab="groups"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><span class="sl-item-label">会话组</span></button>
-        <button type="button" class="sl-item" data-tab="tasks">
+        <button type="button" class="sl-item" data-tab="groups" title="会话组（Alt+6）"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><span class="sl-item-label">会话组</span></button>
+        <button type="button" class="sl-item" data-tab="tasks" title="后台任务（Alt+7）">
           <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
           <span class="sl-item-label">后台任务</span>
         </button>
@@ -151,11 +151,11 @@
           <svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg>
           <span class="sl-item-label">模型用量</span>
         </button>
-        <button type="button" class="sl-item" data-tab="trace">
+        <button type="button" class="sl-item" data-tab="trace" title="注入诊断（Alt+9）">
           <svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>
           <span class="sl-item-label">注入诊断</span>
         </button>
-        <button type="button" class="sl-item" data-tab="config">
+        <button type="button" class="sl-item" data-tab="config" title="配置（Alt+0）">
           <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
           <span class="sl-item-label">配置</span>
         </button>
@@ -288,8 +288,8 @@
         <div class="stats" id="wbStats"><span class="skeleton" style="width:180px"></span></div>
 
         <div id="wbList" aria-live="polite">
-          <div class="skeleton skeleton-row" style="margin-bottom:8px"></div>
-          <div class="skeleton skeleton-row" style="margin-bottom:8px"></div>
+          <div class="skeleton skeleton-row mb-2"></div>
+          <div class="skeleton skeleton-row mb-2"></div>
           <div class="skeleton skeleton-row"></div>
         </div>
       </div>
@@ -345,7 +345,7 @@
         <div class="stats" id="personaStats"><span class="skeleton" style="width:160px"></span></div>
 
         <div id="personaList" aria-live="polite">
-          <div class="skeleton skeleton-row" style="margin-bottom:8px"></div>
+          <div class="skeleton skeleton-row mb-2"></div>
           <div class="skeleton skeleton-row"></div>
         </div>
       </div>
@@ -373,7 +373,7 @@
       </div>
 
       <div class="page">
-        <div class="cfg-cols rag-overview" style="margin-bottom:var(--sp-4)">
+        <div class="cfg-cols rag-overview mb-4">
           <div class="card">
             <div class="card-head"><h3>向量模型</h3></div>
             <div class="card-body"><div class="card-body-inner" id="ragModelInfo">
@@ -390,14 +390,14 @@
                 <div class="stat-cell"><div class="stat-cell-value" id="ragStatGroups">—</div><div class="stat-cell-label">分组</div></div>
                 <div class="stat-cell"><div class="stat-cell-value" id="ragStatKbs">—</div><div class="stat-cell-label">内置知识库</div></div>
               </div>
-              <div class="note" style="margin-top:var(--sp-4)">
+              <div class="note mt-4">
                 分块大小、重叠与注入条数等策略，请前往「配置 → RAG 与动态记忆」调整。
               </div>
             </div></div>
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:var(--sp-4)">
+        <div class="card mb-4">
           <div class="card-head"><h3>知识库</h3><span class="card-head-sub">插件文档库可新建分组归类文档；点开可见每篇文档，随时改分组</span></div>
           <div class="card-body"><div class="card-body-inner">
             <div class="cfg-row">
@@ -413,7 +413,7 @@
           </div></div>
         </div>
 
-        <div class="card" style="margin-bottom:var(--sp-4)">
+        <div class="card mb-4">
           <div class="card-head"><h3>添加文档</h3><span class="card-head-sub">支持 .txt / .md / .pdf；上传到哪个分组在「知识库」卡片里选</span></div>
           <div class="card-body"><div class="card-body-inner">
             <div class="dropzone" id="ragDrop" role="button" tabindex="0" aria-label="上传文档">
@@ -421,7 +421,7 @@
               <div>拖拽文件到此处，或点击选择（支持多选）</div>
               <input type="file" id="ragFile" accept=".txt,.md,.pdf" multiple hidden aria-label="选择文档">
             </div>
-            <div id="ragUploadStatus" class="fs-13 t2" style="text-align:center" role="status"></div>
+            <div id="ragUploadStatus" class="fs-13 t2 tc" role="status"></div>
           </div></div>
         </div>
 
@@ -442,7 +442,7 @@
                 <button type="button" class="btn btn--filled btn--block" data-action="rag-search">检索</button>
               </div>
             </div>
-            <div id="ragResults" style="margin-top:var(--sp-4)"></div>
+            <div id="ragResults" class="mt-4"></div>
           </div></div>
         </div>
 
@@ -479,7 +479,7 @@
 
       <div class="page">
         <div class="mem-sub is-active" id="mem-overview" role="tabpanel" aria-labelledby="memsub-overview">
-          <div class="dash-grid" style="margin-bottom:var(--sp-4)">
+          <div class="dash-grid mb-4">
             <div class="dash-card" data-tone="blue">
               <div class="dash-value" id="dashTotal">—</div>
               <div class="dash-label">记忆总数</div>
@@ -518,14 +518,14 @@
             </div>
             <div class="card-body"><div class="card-body-inner">
               <div class="form-row">
-                <div class="form-group" style="flex:1">
+                <div class="form-group flex-1">
                   <label for="memSession">会话</label>
                   <select class="field" id="memSession">
                     <option value="">全部会话</option>
                   </select>
                   <button type="button" class="btn btn--gray" data-action="mem-summarize">增量总结所选会话</button>
                 </div>
-                <div class="form-group" style="flex:1">
+                <div class="form-group flex-1">
                   <label for="memFilter">按 Session ID 精确筛选</label>
                   <input class="field" type="search" id="memFilter" placeholder="选定会话时此项禁用">
                 </div>
@@ -567,10 +567,10 @@
               <button type="button" class="btn btn--sm btn--filled" data-action="mem-pages-load">加载</button>
             </div>
             <div class="card-body"><div class="card-body-inner">
-              <div class="cfg-inline" style="margin-bottom:var(--sp-3)">
-                <input class="field grow" type="text" id="memPageSession" placeholder="Session ID（scope::persona）" aria-label="知识页 Session ID" style="max-width:none">
+              <div class="cfg-inline mb-3">
+                <input class="field grow max-w-none" type="text" id="memPageSession" placeholder="Session ID（scope::persona）" aria-label="知识页 Session ID">
               </div>
-              <div id="memPageTemplates" class="cfg-inline" style="margin-bottom:var(--sp-3)"></div>
+              <div id="memPageTemplates" class="cfg-inline mb-3"></div>
               <div id="memPagesBody" class="fs-13 t3">输入会话后加载知识页。</div>
             </div></div>
           </div>
@@ -587,29 +587,29 @@
             </div>
             <div class="card-body"><div class="card-body-inner">
               <div class="form-row">
-                <div class="form-group" style="flex:1"><label for="evalCaseId">用例 ID</label><input class="field" type="text" id="evalCaseId" placeholder="temporal-1"></div>
-                <div class="form-group" style="flex:2"><label for="evalQuestion">问题</label><input class="field" type="text" id="evalQuestion" placeholder="上次在酒馆发生了什么？"></div>
+                <div class="form-group flex-1"><label for="evalCaseId">用例 ID</label><input class="field" type="text" id="evalCaseId" placeholder="temporal-1"></div>
+                <div class="form-group flex-2"><label for="evalQuestion">问题</label><input class="field" type="text" id="evalQuestion" placeholder="上次在酒馆发生了什么？"></div>
               </div>
-              <div class="fs-12 t3" style="margin-bottom:var(--sp-2)">运行期按当前 top_k / dense_top_k 检索；修改 chunk_size 不会自动重切已上传文档。</div>
-              <label class="fs-12 t3" style="display:flex;align-items:center;gap:var(--sp-2);margin-bottom:var(--sp-2)">
+              <div class="fs-12 t3 mb-2">运行期按当前 top_k / dense_top_k 检索；修改 chunk_size 不会自动重切已上传文档。</div>
+              <label class="fs-12 t3 row mb-2">
                 <input type="checkbox" id="evalUseLLM"> 含付费 LLM 重排（默认关闭，开启后写入用量台账）
               </label>
               <div class="form-row">
-                <div class="form-group" style="flex:1"><label for="evalScope">scope_id</label><input class="field" type="text" id="evalScope"></div>
-                <div class="form-group" style="flex:1"><label for="evalPersona">persona_id</label><input class="field" type="text" id="evalPersona"></div>
+                <div class="form-group flex-1"><label for="evalScope">scope_id</label><input class="field" type="text" id="evalScope"></div>
+                <div class="form-group flex-1"><label for="evalPersona">persona_id</label><input class="field" type="text" id="evalPersona"></div>
               </div>
               <div class="form-group"><label for="evalExpected">期望来源（逗号分隔，支持 doc:/kb:/grp:/mem:/wb:）</label><input class="field field--wide" type="text" id="evalExpected"></div>
               <div class="form-group"><label for="evalTags">标签（逗号分隔）</label><input class="field field--wide" type="text" id="evalTags" placeholder="temporal,negation"></div>
               <button type="button" class="btn btn--gray" data-action="eval-save">保存用例</button>
-              <div class="table-wrap" style="margin-top:var(--sp-3)">
+              <div class="table-wrap mt-3">
                 <table class="data">
-                  <thead><tr><th style="width:150px">用例</th><th>问题</th><th style="width:190px">期望来源</th><th style="width:90px">操作</th></tr></thead>
+                  <thead><tr><th class="w-150">用例</th><th>问题</th><th style="width:190px">期望来源</th><th style="width:90px">操作</th></tr></thead>
                   <tbody id="evalCasesBody"><tr><td colspan="4" class="t3">尚未加载</td></tr></tbody>
                 </table>
               </div>
             </div></div>
           </div>
-          <div class="card" style="margin-top:var(--sp-4)">
+          <div class="card mt-4">
             <div class="card-head"><h3>最近快照</h3></div>
             <div class="card-body"><div class="card-body-inner">
               <div id="evalSnapshotsBody" class="fs-13 t3">尚未运行评估。</div>
@@ -621,24 +621,24 @@
           <div class="card">
             <div class="card-head"><h3>对话日志</h3><span class="card-head-sub">最近 200 条</span></div>
             <div class="card-body"><div class="card-body-inner">
-              <div class="cfg-inline" style="margin-bottom:var(--sp-3)">
-                <input class="field grow" type="text" id="logSession" list="logSessionList" placeholder="Session ID（target 或 target::persona）" aria-label="Session ID" style="max-width:none">
+              <div class="cfg-inline mb-3">
+                <input class="field grow max-w-none" type="text" id="logSession" list="logSessionList" placeholder="Session ID（target 或 target::persona）" aria-label="Session ID">
                 <datalist id="logSessionList"></datalist>
                 <button type="button" class="btn btn--filled" data-action="log-load">加载</button>
                 <button type="button" class="btn btn--gray" data-action="log-export" data-value="markdown">导出 Markdown</button>
                 <button type="button" class="btn btn--gray" data-action="log-export" data-value="txt">导出 TXT</button>
               </div>
-              <div class="note" style="margin-bottom:var(--sp-3)">
+              <div class="note mb-3">
                 L9：这里读的是本机 bot 上**任意会话**的原始对话记录与记忆——输入框可自由粘贴 Session ID，
                 后端不会校验它是否属于当前操作者（面板为单管理员模型）。输入时会给出已知会话的候选列表。
               </div>
-              <div class="note" style="margin-bottom:var(--sp-3)">
+              <div class="note mb-3">
                 需先在「配置 → RAG 与动态记忆」开启「保存原始对话日志」，激活中的 RP 对话才会按会话记录于此，供断点续传与回看。
               </div>
               <div class="table-wrap">
                 <table class="data">
-                  <thead><tr><th style="width:62px">角色</th><th>内容</th><th style="width:150px">时间</th></tr></thead>
-                  <tbody id="logTbody"><tr><td colspan="3" class="t3" style="text-align:center">输入 Session ID 后加载</td></tr></tbody>
+                  <thead><tr><th style="width:62px">角色</th><th>内容</th><th class="w-150">时间</th></tr></thead>
+                  <tbody id="logTbody"><tr><td colspan="3" class="t3 tc">输入 Session ID 后加载</td></tr></tbody>
                 </table>
               </div>
             </div></div>
@@ -650,11 +650,11 @@
             <div class="card-head"><h3>向量检索</h3><span class="card-head-sub">调试用</span></div>
             <div class="card-body"><div class="card-body-inner">
               <div class="cfg-inline">
-                <input class="field grow" type="text" id="vecQuery" placeholder="输入查询文本" aria-label="向量检索内容" style="max-width:none">
+                <input class="field grow max-w-none" type="text" id="vecQuery" placeholder="输入查询文本" aria-label="向量检索内容">
                 <button type="button" class="btn btn--filled" data-action="vec-search">检索</button>
               </div>
-              <pre id="vecRaw" class="mono fs-12" hidden style="margin-top:var(--sp-3);padding:var(--sp-3);border-radius:var(--r-sm);background:var(--bg-secondary);overflow-x:auto;max-height:260px"></pre>
-              <div id="vecResults" style="margin-top:var(--sp-3)"></div>
+              <pre id="vecRaw" class="mono fs-12 mt-3 scroll-x" hidden style="padding:var(--sp-3);border-radius:var(--r-sm);background:var(--bg-secondary);max-height:260px"></pre>
+              <div id="vecResults" class="mt-3"></div>
             </div></div>
           </div>
         </div>
@@ -665,7 +665,7 @@
               <div class="card-head"><h3>备份记忆库</h3></div>
               <div class="card-body"><div class="card-body-inner">
                 <p class="row-desc">将当前所有动态记忆导出为 JSON 文件。</p>
-                <button type="button" class="btn btn--filled" data-action="mem-export" style="margin-top:var(--sp-3)">
+                <button type="button" class="btn btn--filled mt-3" data-action="mem-export">
                   <svg class="icon icon--sm" aria-hidden="true"><use href="#i-download"/></svg>导出 JSON
                 </button>
               </div></div>
@@ -674,7 +674,7 @@
               <div class="card-head"><h3>恢复记忆库</h3></div>
               <div class="card-body"><div class="card-body-inner">
                 <p class="row-desc">从 JSON 文件导入，会与现有记忆库合并。</p>
-                <label class="btn btn--gray file-btn" style="margin-top:var(--sp-3)">
+                <label class="btn btn--gray file-btn mt-3">
                   <svg class="icon icon--sm" aria-hidden="true"><use href="#i-upload"/></svg>选择 JSON 文件
                   <input type="file" accept=".json" data-file="mem-import" aria-label="导入记忆 JSON">
                 </label>
@@ -700,12 +700,8 @@
         <div id="groups-capability"></div>
         <div id="groups-list" class="group-grid" aria-live="polite"></div>
         <div class="card" id="groups-archived-card" hidden><div class="card-head"><h3>已解散档案</h3><span class="card-head-sub">保留组历史，成员已恢复独立数据</span></div><div class="card-body"><div class="card-body-inner" id="groups-archived"></div></div></div>
-        <div class="card" style="margin-top:var(--sp-4)"><div class="card-head"><h3>参与者关联</h3><span class="card-head-sub">仅管理员可操作</span></div><div class="card-body"><div class="card-body-inner"><p class="row-desc">只有确认账号属于同一人时才关联；相同昵称、头像或数字 ID 不会自动关联，也不会因此获得管理员权限。</p><fieldset class="group-choices"><legend class="sr-only">选择参与者</legend><div id="group-actors"></div></fieldset><div class="group-actions"><button type="button" class="btn btn--gray" data-action="group-actors-link">确认属于同一人</button><button type="button" class="btn btn--gray" data-action="group-actors-unlink">解除所选关联</button></div></div></div></div>
+        <div class="card mt-4"><div class="card-head"><h3>参与者关联</h3><span class="card-head-sub">仅管理员可操作</span></div><div class="card-body"><div class="card-body-inner"><p class="row-desc">只有确认账号属于同一人时才关联；相同昵称、头像或数字 ID 不会自动关联，也不会因此获得管理员权限。</p><fieldset class="group-choices"><legend class="sr-only">选择参与者</legend><div id="group-actors"></div></fieldset><div class="group-actions"><button type="button" class="btn btn--gray" data-action="group-actors-link">确认属于同一人</button><button type="button" class="btn btn--gray" data-action="group-actors-unlink">解除所选关联</button></div></div></div></div>
       </div>
-      <dialog class="group-dialog" id="group-recent-dialog" aria-labelledby="group-recent-title">
-        <div class="group-dialog-head"><h3 id="group-recent-title">近期消息</h3><button type="button" class="icon-btn" data-action="group-recent-close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-        <div class="group-dialog-body"><pre id="group-recent" class="group-preview" tabindex="0">选择会话组的「查看近期消息」。</pre></div>
-      </dialog>
     </section>
 
     <section class="tab-pane" id="pane-tasks" role="region" aria-label="后台任务">
@@ -758,29 +754,6 @@
         <span class="pager-info" id="usage-pagination" aria-live="polite"></span>
         <div class="pager-nav"><button type="button" class="btn btn--gray" data-action="usage-prev" disabled>上一页</button><button type="button" class="btn btn--gray" data-action="usage-next" disabled>下一页</button></div>
       </div></div></div>
-      <dialog class="usage-dialog" id="usage-settings-dialog" aria-labelledby="usage-settings-title">
-        <div class="usage-dialog-head"><h3 id="usage-settings-title">用量设置</h3><button type="button" class="btn btn--gray" data-action="usage-settings-close">关闭</button></div>
-        <div class="usage-dialog-body" id="usage-settings">
-          <p class="usage-note">以下设置为全局配置，作用于所有会话；达到文本估算上限 85% 时压缩旧完整轮，保留最近两轮。会有额外模型调用，原文检查点保存在插件数据目录。工具/媒体历史不强行压缩；估算不等于模型硬窗口。手动命令：/quill compact。</p>
-          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-compression-enabled">自动压缩历史</label><span class="row-desc">达到上限 85% 时触发，保留最近两轮。</span></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="u-compression-enabled"><span class="switch-track"></span></label></div></div>
-          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-compression-max-tokens">上下文文本估算上限（Token）</label></div><div class="cfg-row-control"><input class="field" type="number" id="u-compression-max-tokens" min="1024" max="1000000"></div></div>
-          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-compression-provider-id">压缩模型供应商</label><span class="row-desc">从 AstrBot 供应商配置读取；留空使用主模型。</span></div><div class="cfg-row-control"><select class="field" id="u-compression-provider-id"></select></div></div>
-          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-usage-display-currency">费用展示币种</label><span class="row-desc">可选原币种、CNY 或 USD；只影响换算视图。</span></div><div class="cfg-row-control"><select class="field" id="u-usage-display-currency"><option value="original">原币种</option><option value="CNY">统一 CNY</option><option value="USD">统一 USD</option></select></div></div>
-          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-usage-usd-cny-rate">手动汇率：1 USD = 多少 CNY</label></div><div class="cfg-row-control"><input class="field" id="u-usage-usd-cny-rate" inputmode="decimal"></div></div>
-          <p class="usage-note" id="usage-currency-hint"></p>
-          <p class="usage-note">0 表示未设置汇率；原币种与来源保留，其他币种不自动猜测。此设置只改变换算视图，不改变真实账单。</p>
-          <p id="usage-settings-status" role="status"></p><p id="usage-context-status" class="usage-caption"></p>
-        </div>
-        <div class="usage-dialog-actions">
-          <button type="button" class="btn btn--destructive-tinted" data-action="usage-clear">清空用量台账…</button>
-          <span class="usage-dialog-spacer"></span>
-          <button type="button" class="btn btn--filled" id="usage-settings-save">保存设置</button>
-        </div>
-      </dialog>
-      <dialog class="usage-dialog usage-dialog--wide" id="usage-trend-dialog" aria-labelledby="usage-trend-title">
-        <div class="usage-dialog-head"><h3 id="usage-trend-title">日级趋势数据</h3><button type="button" class="btn btn--gray" data-action="usage-trend-close">关闭</button></div>
-        <div class="usage-dialog-body" id="usage-trend-table"></div>
-      </dialog>
     </section>
 
     <section class="tab-pane" id="pane-trace" role="region" aria-label="注入诊断">
@@ -806,7 +779,7 @@
       </div>
 
       <div class="page">
-        <div class="note" style="margin-bottom:var(--sp-3)">
+        <div class="note mb-3">
           <span>每轮对话的注入追踪：命中了什么、以什么顺序注入、各环节是否降级。用于排查「设定漏注入 /
           角色失忆」类问题。纯内存记录——重启即清、不写盘；会话只以哈希标识，不含原始会话 ID 与对话内容。
           与聊天内 <span class="mono">/quill debug</span> 的「Trace」行同源（同一 trace_id 结论一致）。</span>
@@ -836,7 +809,7 @@
                 <select class="field" id="simPersona" style="width:auto;min-width:min(180px, 100%)" aria-label="角色卡（决定绑定模式）">
                   <option value="">不选角色卡（各系统按 disabled）</option>
                 </select>
-                <input type="text" class="field" id="simVars" style="flex:1;min-width:min(180px, 100%)" placeholder='会话变量覆盖（JSON，如 {"好感度": 85}；留空=条件条目按未达标）' aria-label="会话变量">
+                <input type="text" class="field flex-1" id="simVars" style="min-width:min(180px, 100%)" placeholder='会话变量覆盖（JSON，如 {"好感度": 85}；留空=条件条目按未达标）' aria-label="会话变量">
                 <button type="button" class="btn btn--sm" data-action="trace-simulate">
                   <svg class="icon icon--sm" aria-hidden="true"><use href="#i-flask"/></svg>运行模拟
                 </button>
@@ -986,7 +959,7 @@
                 </div></div>
               </div>
 
-          <div class="cfg-cols" style="margin-top:var(--sp-4)">
+          <div class="cfg-cols mt-4">
             <div class="card">
                 <div class="card-head">
                   <h3>表现控制</h3>
@@ -1159,7 +1132,7 @@
               <div class="cfg-field">
                 <label class="cfg-field-label" for="c-sb-decision-model">模型 ID</label>
                 <div class="row-wrap">
-                  <input class="field field--wide grow" type="text" id="c-sb-decision-model" spellcheck="false" autocomplete="off" placeholder="inception/mercury-decide" style="max-width:none">
+                  <input class="field field--wide grow max-w-none" type="text" id="c-sb-decision-model" spellcheck="false" autocomplete="off" placeholder="inception/mercury-decide">
                   <button type="button" class="btn btn--gray" data-action="decision-probe">
                     <svg class="icon icon--sm" aria-hidden="true"><use href="#i-zap"/></svg>测试连接
                   </button>
@@ -1249,7 +1222,7 @@
             </div></div>
           </div>
 
-          <div class="card" style="margin-top:var(--sp-4)">
+          <div class="card mt-4">
             <div class="card-head">
               <h3>记忆与日志</h3>
             </div>
@@ -1369,7 +1342,7 @@
             </div></div>
           </div>
 
-          <div class="cfg-cols" style="margin-top:var(--sp-4)">
+          <div class="cfg-cols mt-4">
             <div class="card">
               <div class="card-head"><h3>上下文压缩与费用换算</h3></div>
               <div class="card-body"><div class="card-body-inner">
@@ -1478,7 +1451,7 @@
             </div>
           </div>
 
-          <div class="card card--attention" style="margin-top:var(--sp-4)">
+          <div class="card card--attention mt-4">
             <div class="card-head">
               <h3>安全与权限控制</h3>
             </div>
@@ -1550,9 +1523,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <p class="row-desc" style="margin-bottom:var(--sp-3)">粘贴角色设定文本，支持 V2/V3 JSON 与 W++ / Raw Text 标签格式。</p>
+      <p class="row-desc mb-3">粘贴角色设定文本，支持 V2/V3 JSON 与 W++ / Raw Text 标签格式。</p>
       <textarea class="field field--wide mono fs-13" id="importText" rows="14" placeholder="Name = &quot;白芷&quot;&#10;Personality: 傲娇、外冷内热&#10;Scenario: 现代校园，同桌关系&#10;First Message: &quot;哼，你来干什么？&quot;……"></textarea>
-      <div class="row-wrap fs-12 t3" style="margin-top:var(--sp-3)">
+      <div class="row-wrap fs-12 t3 mt-3">
         <span>✓ V2/V3 JSON</span><span>✓ W++ 标签</span><span>✓ 正则智能匹配</span>
       </div>
     </div>
@@ -1576,10 +1549,10 @@
       </button>
     </div>
     <div class="modal-body">
-      <p class="row-desc" style="margin-bottom:var(--sp-3)">读取 AstrBot 面板「人格」页里已创建的人格，用你配置的摘要模型（「配置 → RAG 与动态记忆 → LLM 提供商」）整理成角色卡字段。人格本身不会被修改。</p>
+      <p class="row-desc mb-3">读取 AstrBot 面板「人格」页里已创建的人格，用你配置的摘要模型（「配置 → RAG 与动态记忆 → LLM 提供商」）整理成角色卡字段。人格本身不会被修改。</p>
       <div class="ab-status" id="abStatus" hidden></div>
       <div class="ab-list" id="abList" role="listbox" aria-label="AstrBot 人格"></div>
-      <div class="form-group" style="margin-top:var(--sp-4);margin-bottom:0">
+      <div class="form-group mt-4 mb-0">
         <label for="abName">角色卡名称</label>
         <input class="field field--wide" type="text" id="abName" placeholder="留空则由摘要模型命名" autocomplete="off">
         <p class="row-desc" id="abNameHint">留空时用摘要模型给出的名字；若与现有角色卡重名，会自动加「（导入）」后缀并提示。</p>
@@ -1605,14 +1578,14 @@
     </div>
     <div class="modal-body">
       <div class="row-wrap" style="gap:var(--sp-3);align-items:flex-start">
-        <div class="form-group" style="margin:0;flex:1 1 150px">
+        <div class="form-group m-0" style="flex:1 1 150px">
           <label for="expVersion">规格版本</label>
           <select class="field field--wide" id="expVersion">
             <option value="v2">CCv2 · 兼容最广</option>
             <option value="v3">CCv3 · 含 V3 元数据</option>
           </select>
         </div>
-        <div class="form-group" style="margin:0;flex:1 1 150px">
+        <div class="form-group m-0" style="flex:1 1 150px">
           <label for="expContainer">载体</label>
           <select class="field field--wide" id="expContainer">
             <option value="auto">自动（有头像则 PNG）</option>
@@ -1620,22 +1593,22 @@
             <option value="png">PNG 角色卡</option>
           </select>
         </div>
-        <label class="check" style="margin:26px 0 0;white-space:nowrap">
+        <label class="check nowrap" style="margin:26px 0 0">
           <input type="checkbox" id="expKeepId" checked>
           <span>保留身份键</span>
         </label>
       </div>
-      <p class="row-desc" style="margin-top:var(--sp-2)">保留身份键时，导入方会用同一个 ID 覆盖原卡；取消勾选则每次导入都是新卡。世界书会写进 <code>character_book</code>，并保留来源书与条目的映射，方便再导入时还原。</p>
+      <p class="row-desc mt-2">保留身份键时，导入方会用同一个 ID 覆盖原卡；取消勾选则每次导入都是新卡。世界书会写进 <code>character_book</code>，并保留来源书与条目的映射，方便再导入时还原。</p>
 
-      <div class="form-group" style="margin-bottom:0">
-        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:var(--sp-2)">
-          <label style="margin:0">附带世界书</label>
+      <div class="form-group mb-0">
+        <div class="row between mb-2">
+          <label class="m-0">附带世界书</label>
           <div class="row-wrap fs-12">
             <button type="button" class="btn btn--sm btn--gray" data-action="export-books-all">全选</button>
             <button type="button" class="btn btn--sm btn--gray" data-action="export-books-none">清空</button>
           </div>
         </div>
-        <label class="search" style="width:100%;margin-bottom:var(--sp-2)">
+        <label class="search w-full mb-2">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
           <input type="search" id="expBookSearch" placeholder="搜索世界书或条目…" aria-label="搜索世界书">
           <button type="button" class="search-clear" data-action="clear-search" data-target="expBookSearch" aria-label="清除搜索">
@@ -1646,14 +1619,70 @@
         <p class="hint" id="expBooksHint">不勾选则只导出角色卡本身。整本勾选按全部条目导出，展开后可只挑部分条目。</p>
       </div>
 
-      <div class="note" id="expSummary" style="margin-top:var(--sp-3)">正在计算…</div>
-      <div class="note note--warn" id="expWarnings" hidden style="margin-top:var(--sp-2)"></div>
-      <div class="note note--danger" id="expConflicts" hidden style="margin-top:var(--sp-2)"></div>
+      <div class="note mt-3" id="expSummary">正在计算…</div>
+      <div class="note note--warn mt-2" id="expWarnings" hidden></div>
+      <div class="note note--danger mt-2" id="expConflicts" hidden></div>
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn--gray" data-action="export-close">取消</button>
       <button type="button" class="btn btn--filled" id="expGo" data-action="export-go">导出</button>
     </div>
+  </div>
+</div>
+
+<!-- ══ 会话组近期消息 ══ -->
+<div class="scrim" id="groupRecentScrim" data-action="group-recent-scrim">
+  <div class="modal modal--hug" role="dialog" aria-modal="true" aria-labelledby="group-recent-title">
+    <div class="modal-head">
+      <h2 id="group-recent-title">近期消息</h2>
+      <button type="button" class="icon-btn" data-action="group-recent-close" aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <pre id="group-recent" class="group-preview" tabindex="0">选择会话组的「查看近期消息」。</pre>
+    </div>
+  </div>
+</div>
+
+<!-- ══ 用量设置 ══ -->
+<div class="scrim" id="usageSettingsScrim" data-action="usage-settings-scrim">
+  <div class="modal modal--hug" role="dialog" aria-modal="true" aria-labelledby="usage-settings-title">
+    <div class="modal-head">
+      <h2 id="usage-settings-title">用量设置</h2>
+      <button type="button" class="icon-btn" data-action="usage-settings-close" aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="usage-settings">
+      <p class="usage-note">以下设置为全局配置，作用于所有会话；达到文本估算上限 85% 时压缩旧完整轮，保留最近两轮。会有额外模型调用，原文检查点保存在插件数据目录。工具/媒体历史不强行压缩；估算不等于模型硬窗口。手动命令：/quill compact。</p>
+      <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-compression-enabled">自动压缩历史</label><span class="row-desc">达到上限 85% 时触发，保留最近两轮。</span></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="u-compression-enabled"><span class="switch-track"></span></label></div></div>
+      <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-compression-max-tokens">上下文文本估算上限（Token）</label></div><div class="cfg-row-control"><input class="field" type="number" id="u-compression-max-tokens" min="1024" max="1000000"></div></div>
+      <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-compression-provider-id">压缩模型供应商</label><span class="row-desc">从 AstrBot 供应商配置读取；留空使用主模型。</span></div><div class="cfg-row-control"><select class="field" id="u-compression-provider-id"></select></div></div>
+      <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-usage-display-currency">费用展示币种</label><span class="row-desc">可选原币种、CNY 或 USD；只影响换算视图。</span></div><div class="cfg-row-control"><select class="field" id="u-usage-display-currency"><option value="original">原币种</option><option value="CNY">统一 CNY</option><option value="USD">统一 USD</option></select></div></div>
+      <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="u-usage-usd-cny-rate">手动汇率：1 USD = 多少 CNY</label></div><div class="cfg-row-control"><input class="field" id="u-usage-usd-cny-rate" inputmode="decimal"></div></div>
+      <p class="usage-note" id="usage-currency-hint"></p>
+      <p class="usage-note">0 表示未设置汇率；原币种与来源保留，其他币种不自动猜测。此设置只改变换算视图，不改变真实账单。</p>
+      <p id="usage-settings-status" role="status"></p><p id="usage-context-status" class="usage-caption"></p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn--destructive-tinted" data-action="usage-clear">清空用量台账…</button>
+      <span class="grow"></span>
+      <button type="button" class="btn btn--filled" id="usage-settings-save">保存设置</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ 用量趋势数据 ══ -->
+<div class="scrim" id="usageTrendScrim" data-action="usage-trend-scrim">
+  <div class="modal modal--hug" role="dialog" aria-modal="true" aria-labelledby="usage-trend-title">
+    <div class="modal-head">
+      <h2 id="usage-trend-title">日级趋势数据</h2>
+      <button type="button" class="icon-btn" data-action="usage-trend-close" aria-label="关闭">
+        <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="usage-trend-table"></div>
   </div>
 </div>
 
@@ -1679,12 +1708,12 @@
         <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
       </button>
     </div>
-    <div class="modal-body" style="text-align:center">
+    <div class="modal-body tc">
       <div class="crop-stage" id="cropStage">
         <img id="cropImg" alt="待裁剪的图片">
         <div class="crop-mask"></div>
       </div>
-      <div class="hint" style="margin-top:var(--sp-3)">拖拽移动 · 滚轮缩放 · 圆圈内为最终头像</div>
+      <div class="hint mt-3">拖拽移动 · 滚轮缩放 · 圆圈内为最终头像</div>
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn--gray" data-action="crop-close">取消</button>

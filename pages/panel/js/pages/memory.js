@@ -86,7 +86,7 @@ async function loadMemoryBrowser() {
   const sessionId = $("#memSession")?.value || "";
   const search = ($("#memFilter")?.value || "").trim();
   const status = ($("#memStatus")?.value || "").trim();
-  tbody.innerHTML = '<tr><td colspan="4" class="t3" style="text-align:center">加载中…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="4" class="t3 tc">加载中…</td></tr>';
   try {
     // FUNC-P1-6：会话/搜索路径此前无分页参数，后端只回最新 50 条且不带
     // total，页脚把截断数冒充总数。现在与 list_all 同一契约带上分页。
@@ -104,7 +104,7 @@ async function loadMemoryBrowser() {
     S._memPage = data.page || S._memPage;
 
     if (!mems.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="t3" style="text-align:center">暂无记忆</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="4" class="t3 tc">暂无记忆</td></tr>';
       updateMemPager(0, total);
       return;
     }
@@ -115,7 +115,7 @@ async function loadMemoryBrowser() {
       return `<tr>
         <td><span class="mono fs-12" title="${esc(m.session_id || "")}">${esc(formatSessionId(m.session_id))}</span></td>
         <td>
-          <div class="row-desc" style="margin:0 0 6px">${esc((m.summary || "—").slice(0, 72))}</div>
+          <div class="row-desc mb-2">${esc((m.summary || "—").slice(0, 72))}</div>
           <div class="mem-tags">
             <span class="badge badge--accent" title="记忆留存强度">强度 ${m.strength || 10}</span>
             <span class="badge badge--green" title="被大模型召回引用的次数">引用 ${m.useful_count || 0} 次</span>
@@ -141,7 +141,7 @@ async function loadMemoryBrowser() {
     updateMemPager(mems.length, total);
   } catch (e) {
     if (epoch !== _memEpoch) return;
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--red-text)">${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="tc t-danger">${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -320,12 +320,12 @@ async function loadChatLogs(btn) {
   const tbody = $("#logTbody");
   if (!sid) { showToast("请输入 Session ID", "warning"); return; }
   await withBusy(btn, "", async () => {
-    tbody.innerHTML = '<tr><td colspan="3" class="t3" style="text-align:center">加载中…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="3" class="t3 tc">加载中…</td></tr>';
     try {
       const data = await api(`/chatlog/list?session_id=${encodeURIComponent(sid)}&limit=200`);
       const logs = (data && (data.logs || (data.data && data.data.logs))) || [];
       if (!logs.length) {
-        tbody.innerHTML = '<tr><td colspan="3" class="t3" style="text-align:center">该会话暂无日志（需先开启「保存原始对话日志」并产生 RP 对话）</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" class="t3 tc">该会话暂无日志（需先开启「保存原始对话日志」并产生 RP 对话）</td></tr>';
         return;
       }
       tbody.innerHTML = logs.map(l => `<tr>
@@ -335,7 +335,7 @@ async function loadChatLogs(btn) {
       </tr>`).join("");
       showToast(`已加载 ${logs.length} 条日志`, "success");
     } catch (e) {
-      tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--red-text)">${esc(e.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="3" class="tc t-danger">${esc(e.message)}</td></tr>`;
     }
   });
 }
@@ -374,7 +374,7 @@ async function testMemoryVectorSearch(btn) {
             </div>
           </div>`).join("")
         : '<div class="fs-13 t3">没有结果</div>';
-    } catch (e) { host.innerHTML = `<div class="fs-13" style="color:var(--red-text)">${esc(e.message)}</div>`; }
+    } catch (e) { host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`; }
   });
 }
 
@@ -403,7 +403,7 @@ async function loadKnowledgePages() {
       host.innerHTML = '<div class="fs-13 t3">该会话暂无知识页。可先保存固定设定，或从后台创建模板页。</div>';
       return;
     }
-    host.innerHTML = pages.map(p => `<div class="card kp-card" data-key="${esc(p.template_key)}" data-title="${esc(p.title)}" style="margin-bottom:var(--sp-3)">
+    host.innerHTML = pages.map(p => `<div class="card kp-card mb-3" data-key="${esc(p.template_key)}" data-title="${esc(p.title)}">
       <div class="card-head">
         <h4>${esc(p.title || p.template_key)}</h4>
         <span class="badge ${p.freshness_status === "fresh" ? "badge--green" : "badge--orange"}">${esc(p.freshness_status || "fresh")}</span>
@@ -415,14 +415,14 @@ async function loadKnowledgePages() {
           <textarea class="field field--wide" rows="4" data-kp-pinned>${esc(p.pinned_section || "")}</textarea>
         </div>
         <button type="button" class="btn btn--sm btn--gray" data-action="mem-page-save">保存固定设定</button>
-        <div class="form-group" style="margin-top:var(--sp-3)"><label>整理内容 v${Number(p.generation_version || 1)}</label>
-          <pre class="cell-pre" style="white-space:pre-wrap">${esc(p.generated_body || "（尚未生成）")}</pre>
+        <div class="form-group mt-3"><label>整理内容 v${Number(p.generation_version || 1)}</label>
+          <pre class="cell-pre pre-wrap">${esc(p.generated_body || "（尚未生成）")}</pre>
         </div>
       </div></div>
     </div>`).join("");
   } catch (e) {
     if (epoch !== _kpEpoch) return;
-    host.innerHTML = `<div class="fs-13" style="color:var(--red-text)">${esc(e.message)}</div>`;
+    host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`;
   }
 }
 
@@ -505,7 +505,7 @@ async function loadEvalCases() {
     </tr>`).join("");
   } catch (e) {
     if (epoch !== _evalEpoch) return;
-    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--red-text)">${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="t-danger">${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -583,10 +583,10 @@ async function loadEvalSnapshots() {
       return `<div class="result-card"><div class="result-head">
         <span class="result-source">${esc(s.created_at || "")} · ${Number(s.case_count || 0)} 条 · top_k ${Number(cfg.top_k || 0)} / dense ${Number(cfg.dense_top_k || 0)}${cfg.allow_llm_fallback ? " · 含 LLM 重排" : ""}</span>
         <span class="result-score">${esc(line)}${diffCases.length ? ` · 变化 ${diffCases.length} 例` : ""}</span>
-      </div>${diffText ? `<div class="fs-12 t3" style="margin-top:var(--sp-2)">${esc(diffText)}</div>` : ""}</div>`;
+      </div>${diffText ? `<div class="fs-12 t3 mt-2">${esc(diffText)}</div>` : ""}</div>`;
     }).join("");
   } catch (e) {
     if (epoch !== _snapEpoch) return;
-    host.innerHTML = `<div class="fs-13" style="color:var(--red-text)">${esc(e.message)}</div>`;
+    host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`;
   }
 }

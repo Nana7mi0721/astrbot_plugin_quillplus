@@ -1,5 +1,5 @@
 import { loadTasks } from "./tasks.js";
-import { loadGroups } from "./groups.js";
+import { closeGroupRecent, loadGroups } from "./groups.js";
 import { loadUsage, disposeUsage } from "./usage.js";
 import { disposeTrace } from "./trace.js";
 /* pages/config.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
@@ -380,7 +380,7 @@ async function probeDecisionModel(el) {
     if (d.ok) {
       const ms = d.elapsed_ms ? ` · ${d.elapsed_ms} ms` : "";
       const via = d.format ? ` · ${esc(d.format)}` : "";
-      box.innerHTML = `<div class="row-wrap" style="margin-top:var(--sp-2)">` +
+      box.innerHTML = `<div class="row-wrap mt-2">` +
         `<span class="badge badge--green"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg>连接正常</span>` +
         `<span class="fs-12 t3">${esc(d.message || "判定模型已响应")}${ms}${via}</span>` +
         `</div>` + keyHint;
@@ -394,13 +394,13 @@ async function probeDecisionModel(el) {
       format: "服务有响应，但回的不是决策模型格式——确认填的是决策模型（不是普通对话模型），或手动指定「API 格式」。",
     };
     const hint = HINT[d.stage] || "检查上面的地址、密钥与模型 ID。";
-    box.innerHTML = `<div class="row-wrap" style="margin-top:var(--sp-2)">` +
+    box.innerHTML = `<div class="row-wrap mt-2">` +
       `<span class="badge badge--yellow"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-warn"/></svg>连接失败</span>` +
       `<span class="fs-12">${esc(d.message || "未知错误")}</span>` +
       `</div>` +
       `<span class="hint">${esc(hint)}</span>` +
       keyHint +
-      (d.detail ? `<div class="note mono fs-12" style="margin-top:var(--sp-2);overflow-x:auto">${esc(d.detail)}</div>` : "");
+      (d.detail ? `<div class="note mono fs-12 mt-2 scroll-x">${esc(d.detail)}</div>` : "");
   });
 }
 
@@ -491,6 +491,7 @@ function filterConfig(query) {
 
 function switchTab(tab) {
   if (tab !== "usage") disposeUsage();
+  if (tab !== "groups") closeGroupRecent();
   if (tab !== "trace") disposeTrace();
   // 仅当「离开」配置页且存在未保存修改时才拦截。
   // 面板 iframe 未授予 allow-modals，原生 confirm 恒返回 false 会把用户

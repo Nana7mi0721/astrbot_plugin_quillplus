@@ -106,7 +106,7 @@ function renderPersonaPage() {
   }).join("") + "</div>";
 
   if (hasMore) {
-    html += `<div id="personaSentinel" class="fs-13 t3" style="text-align:center;padding:var(--sp-4)">
+    html += `<div id="personaSentinel" class="fs-13 t3 tc p-4">
       滚动加载更多（剩余 ${list.length - S._personaShowCount} 张）</div>`;
   }
   host.innerHTML = html;
@@ -240,7 +240,7 @@ function ragPluginGroupHtml(name, docs, bound) {
   const subs = docs.filter(d => bound.includes(d.source)).length;
   const head = name
     ? `<label class="check"><input type="checkbox" class="cb-rag-grp" data-kind="grp" value="${esc(key)}" ${bound.includes(key) ? "checked" : ""}><span class="nowrap">${ICON_INBOX} ${esc(name)}</span></label>`
-    : `<span class="check" style="cursor:default"><span class="nowrap">${ICON_DOC} 未分组</span></span>`;
+    : `<span class="check cursor-default"><span class="nowrap">${ICON_DOC} 未分组</span></span>`;
   return `<div class="ext-group" data-key="${esc(key)}" data-kind="${name ? "grp" : "ungrouped"}">
     <div class="ext-group-head">
       ${RAG_GROUP_CARET}
@@ -300,11 +300,11 @@ function renderRagExtBlock(plugins, groups, kbs, bound, selectHtml, hint, emptyT
     : `<div class="fs-13 t3">${esc(emptyText)}</div>`;
 
   return `<div class="form-group">
-    <div class="row" style="justify-content:space-between;margin-bottom:6px">
-      <label style="margin:0">文档知识库</label>
+    <div class="row between mb-2">
+      <label class="m-0">文档知识库</label>
       ${selectHtml}
     </div>
-    <label class="search" style="width:100%;margin-bottom:6px">
+    <label class="search w-full mb-2">
       <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
       <input type="search" placeholder="搜索知识库、分组或文档…" data-ext-filter="pf-rag-list" aria-label="搜索知识库、分组或文档">
     </label>
@@ -408,7 +408,7 @@ async function loadExtKbDocs(group) {
     syncRagGroup(group);
   } catch (e) {
     host.dataset.loaded = "0";
-    host.innerHTML = `<div class="fs-13" style="color:var(--red-text)">${esc(e.message)}</div>`;
+    host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`;
   }
 }
 
@@ -525,13 +525,13 @@ async function openPersonaModal(personaId) {
   const boundRag = ext.bound_rag_docs || [];
   const boundWr = ext.bound_writing_resource || [];
 
-  const modeSelect = (id, current, labels) => `<select class="field" id="${id}" style="width:150px">
+  const modeSelect = (id, current, labels) => `<select class="field w-150" id="${id}">
     ${labels.map(([v, t]) => `<option value="${v}" ${current === v ? "selected" : ""}>${t}</option>`).join("")}
   </select>`;
 
   $("#modalTitle").textContent = personaId ? "编辑角色卡" : "新建角色卡";
   $("#modalBody").innerHTML = `
-    <div class="segmented" id="pModalTabs" style="margin-bottom:var(--sp-4)" role="tablist">
+    <div class="segmented mb-4" id="pModalTabs" role="tablist">
       <button type="button" class="is-selected" data-ptab="basic" role="tab" aria-selected="true" aria-controls="ptab-basic" id="ptabbtn-basic">基础信息</button>
       <button type="button" data-ptab="core" role="tab" aria-selected="false" aria-controls="ptab-core" id="ptabbtn-core">核心设定</button>
       <button type="button" data-ptab="ext" role="tab" aria-selected="false" aria-controls="ptab-ext" id="ptabbtn-ext">高级扩展</button>
@@ -553,7 +553,7 @@ async function openPersonaModal(personaId) {
           <img id="avatarPreview" alt="头像预览" hidden>
         </div>
         <input type="hidden" id="pf-avatar" value="${esc(data.avatar_path || "")}">
-        <div id="avatarRecrop" style="margin-top:var(--sp-2)" ${(data.avatar_path && personaId) ? "" : "hidden"}>
+        <div id="avatarRecrop" class="mt-2" ${(data.avatar_path && personaId) ? "" : "hidden"}>
           <button type="button" class="btn btn--sm btn--gray" data-action="persona-recrop">
             <svg class="icon icon--sm" aria-hidden="true"><use href="#i-crop"/></svg>重新裁剪当前头像
           </button>
@@ -658,11 +658,11 @@ function renderExtBlock(sys, title, ph, options, bound, selectHtml, hint, emptyT
     ? norm.map(o => `<label class="check"><input type="checkbox" class="cb-${sys}-bind" value="${esc(o.value)}" ${bound.includes(o.value) ? "checked" : ""}><span class="nowrap">${esc(o.label)}</span></label>`).join("")
     : `<div class="fs-13 t3">${esc(emptyText)}</div>`;
   return `<div class="form-group">
-    <div class="row" style="justify-content:space-between;margin-bottom:6px">
-      <label style="margin:0">${esc(title)}</label>
+    <div class="row between mb-2">
+      <label class="m-0">${esc(title)}</label>
       ${selectHtml}
     </div>
-    <label class="search" style="width:100%;margin-bottom:6px">
+    <label class="search w-full mb-2">
       <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
       <input type="search" placeholder="${esc(ph)}" data-ext-filter="pf-${sys}-list" aria-label="${esc(ph)}">
     </label>
@@ -809,7 +809,7 @@ function showImportReport(res) {
   $("#alertTitle").textContent = `导入报告 · ${report.format_label || report.detected_format || "未知格式"}`;
   $("#alertMsg").textContent = `已导入角色卡「${res.name}」`;
   $("#alertBody").innerHTML =
-    `<div style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:var(--sp-2)">${parts.join("")}</div>`;
+    `<div class="stack-2 scroll-y" style="max-height:46vh">${parts.join("")}</div>`;
   const okBtn = $("#alertOk");
   okBtn.disabled = false;
   okBtn.className = "btn btn--filled";

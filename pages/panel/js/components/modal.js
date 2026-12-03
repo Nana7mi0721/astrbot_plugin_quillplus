@@ -5,7 +5,9 @@ import { closeSelMenus } from "../components/select.js";
 import { $, esc } from "../utils.js";
 
 const SCRIM_STACK = Object.freeze([
-  "cropScrim", "alertScrim", "textScrim", "exportScrim", "astrbotScrim", "scrim",
+  "cropScrim", "alertScrim", "textScrim",
+  "usageTrendScrim", "usageSettingsScrim", "groupRecentScrim",
+  "exportScrim", "astrbotScrim", "scrim",
 ]);
 
 export { EMPTY_ICON, SCRIM_STACK, autoSizeModalTextareas, closeModal, closeScrim, openModal, openScrim, renderEmptyState };
@@ -21,7 +23,10 @@ export { EMPTY_ICON, SCRIM_STACK, autoSizeModalTextareas, closeModal, closeScrim
 function openScrim(scrim) {
   if (!scrim) return;
   // 焦点归还锚点：仅记录最外层弹层打开前的焦点，避免嵌套弹层互相覆盖
-  if (!S._lastFocused) S._lastFocused = document.activeElement;
+  if (!S._lastFocused) {
+    S._lastFocused = document.activeElement;
+    S._scrollLockTab = S._lastCfgTab;
+  }
   // 锁内容区滚动（HIG：模态期间背景不应滚动）
   const c = $("#content");
   if (c) { S._scrollLockTop = c.scrollTop; c.style.overflow = "hidden"; }
@@ -70,9 +75,14 @@ function closeScrim(scrim) {
       return;
     }
     const c = $("#content");
-    if (c) { c.style.overflow = ""; c.scrollTop = S._scrollLockTop; }
-    if (S._lastFocused && S._lastFocused.isConnected) { try { S._lastFocused.focus({ preventScroll: true }); } catch (_) {} }
+    const switchedTab = S._scrollLockTab && S._lastCfgTab !== S._scrollLockTab;
+    if (c) {
+      c.style.overflow = "";
+      if (!switchedTab) c.scrollTop = S._scrollLockTop;
+    }
+    if (!switchedTab && S._lastFocused && S._lastFocused.isConnected) { try { S._lastFocused.focus({ preventScroll: true }); } catch (_) {} }
     S._lastFocused = null;
+    S._scrollLockTab = "";
   }, 180);
 }
 

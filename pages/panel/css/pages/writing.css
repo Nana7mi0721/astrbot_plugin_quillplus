@@ -28,7 +28,7 @@
   /* 高度由网格行高决定（--wr-row-h），min-height 只兜住骨架屏 */
   min-height: var(--wr-row-h);
   background: var(--bg-primary);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   box-shadow: var(--shadow-1);
   overflow: hidden;
   transition: box-shadow var(--dur-micro) var(--ease-standard),
@@ -42,7 +42,7 @@
    line-clamp 把超长标题收成两行 + 省略号，卡片结构始终完整。
     行高 20px 与 --wr-row-h 的 60px 头部预算对应（2×20 = 40px）。 */
 .wr-card-name {
-  font-size: 15px;
+  font-size: var(--fs-15);
   font-weight: 600;
   line-height: 20px;
   word-break: break-word;
@@ -54,7 +54,7 @@
 }
 .wr-card-id {
   margin-top: 1px;
-  font-size: 11px;
+  font-size: var(--fs-11);
   color: var(--label-3);
   font-family: var(--font-mono);
   /* 素材 id 是无空格长串，窄卡片里会撑破网格（实测溢出 6px）；
@@ -102,14 +102,14 @@
 }
 .wr-card-title:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 
-/* 行内操作：默认隐藏，悬停 / 键盘聚焦时显现（Finder 范式）。
+/* 行内操作：低权重常显；悬停 / 键盘聚焦时升到全不透明。
    同行的 .switch 是状态而非操作，保持常显。 */
 .wr-card-foot .wr-actions {
   flex: 1;
   display: flex;
   justify-content: flex-end;
   gap: 4px;
-  opacity: 0;
+  opacity: .72;
   transition: opacity var(--dur-micro) var(--ease-standard);
 }
 .wr-card:hover .wr-actions,

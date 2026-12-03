@@ -2,7 +2,7 @@
 import { api, apiPost } from "../api.js";
 import { $, $$, esc } from "../utils.js";
 import { showToast, sandboxConfirm } from "../components/feedback.js";
-import { closeModal, openModal } from "../components/modal.js";
+import { closeModal, closeScrim, openModal, openScrim } from "../components/modal.js";
 import { enhanceSelects } from "../components/select.js";
 import { S } from "../state.js";
 
@@ -82,7 +82,6 @@ export async function loadGroups() {
       document.addEventListener("visibilitychange",()=>{
         if (!document.hidden && !dirty && !$("#scrim").classList.contains("is-open") && $("#pane-groups").classList.contains("is-active")) loadGroups();
       });
-      $("#group-recent-dialog").addEventListener("click",event=>{ if(event.target===event.currentTarget) event.currentTarget.close(); });
       initialized=true;
     }
     if (!dirty && !$("#scrim").classList.contains("is-open")) dirty=false;
@@ -159,8 +158,12 @@ export async function showGroupRecent(id) {
     const result=await api("groups/recent?"+new URLSearchParams({scope_id:id,persona_id:group.persona_id}));
     $("#group-recent").textContent=result.items.map(row=>`${row.created_at} · ${row.role} · ${row.origin_label||row.source_ref||"角色"}${row.actor_label?"｜"+row.actor_label:""}
 ${row.content}`).join(String.fromCharCode(10)+String.fromCharCode(10))||"暂无已完成消息。失败或中断的输入不会冒充已完成剧情。";
-    $("#group-recent-dialog").showModal();
+    openScrim($("#groupRecentScrim"));
   } catch(error) { showToast(error.message,"error"); }
+}
+
+export function closeGroupRecent() {
+  closeScrim($("#groupRecentScrim"));
 }
 
 export function linkGroupActors(unlink=false) {

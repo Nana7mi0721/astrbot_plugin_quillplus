@@ -208,6 +208,16 @@
   --r-checkbox: 5.5px;/* regular 复选框 */
   --r-pill: 9999px;
 
+  /* ── 字号阶梯（kit type ladder 中实际使用的档位）──────────────── */
+  --fs-10: 10px;      /* 图表轴等最小元信息 */
+  --fs-11: 11px;      /* 图例、徽章、辅助说明 */
+  --fs-12: 12px;      /* 次要正文 */
+  --fs-13: 13px;      /* 正文档（body） */
+  --fs-15: 15px;      /* 标题 3 / 弹窗标题 */
+  --fs-17: 17px;      /* 标题 2 */
+  --fs-22: 22px;      /* 标题 1 / KPI */
+  --fs-26: 26px;      /* 页面标题 */
+
   /* ── 间距（4pt 基准）───────────────────────────────────────────── */
   --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
@@ -227,6 +237,10 @@
   --w-num: 132px;         /* 数字 + 单位后缀 */
   --w-ctl: 220px;         /* 普通输入框 / 下拉 / 滑块 */
   --w-wide: 420px;        /* 多行文本 / 提供商下拉 / 长文本输入 */
+  --w-modal-sm: 420px;    /* 小弹窗（裁剪、短表单） */
+  --w-modal: 620px;       /* 默认编辑弹窗 */
+  --w-modal-md: 720px;    /* 近期消息 / 阅读型弹窗 */
+  --w-modal-lg: 880px;    /* 数据表 / 宽弹窗 */
 
   /* ── 动效（macOS 曲线与时长，不是 Material 的）─────────────────
      kit: standard cubic-bezier(.32,.72,0,1) · out cubic-bezier(.25,.1,.25,1)
@@ -240,8 +254,18 @@
   --dur-micro: 130ms;   /* fast */
   --dur-press: 80ms;    /* instant */
 
-  /* 弹层层级：显式声明，不依赖标记顺序 */
-  --z-scrim: 100; --z-scrim-text: 110; --z-scrim-alert: 120; --z-scrim-crop: 130;
+  /* 层级：显式声明，不依赖标记顺序 */
+  --z-raised: 1;          /* 表头等局部抬升 */
+  --z-table-foot: 15;     /* 表格底部粘性栏 */
+  --z-sticky: 20;         /* 页面/卡片粘性头 */
+  --z-back-to-top: 65;
+  --z-actionbar: 70;
+  --z-scrim: 100;
+  --z-scrim-text: 110;
+  --z-scrim-alert: 120;
+  --z-scrim-crop: 130;
+  --z-menu: 140;
+  --z-toast: 200;
 }
 
 [data-theme="dark"] {

@@ -3,6 +3,7 @@ import {api, apiPost} from '../api.js';
 import {$, esc} from '../utils.js';
 import {enhanceSelects} from '../components/select.js';
 import {sandboxConfirm, showToast} from '../components/feedback.js';
+import {closeScrim, openScrim} from '../components/modal.js';
 import {SOURCE, DIMENSIONS, fmt, compact, percent, costBuckets, costLabel, bucketAmount, ranking, dailySeries} from './usage_viewmodel.js';
 import {mountTrend} from './usage_charts.js';
 let offset=0,total=0,snapshot=null,flight=null,pending=null,activeParams='',wanted='',disposeChart=()=>{};
@@ -10,7 +11,7 @@ let metric='io',dimension='model',rankMetric='calls',bucketIndex=0,showAll=false
 const expanded=new Set(), LIMIT=50;
 const FILTERS={scope_id:'#usage-scope',source_umo:'#usage-origin',purpose:'#usage-purpose',model:'#usage-model',provider_id:'#usage-provider',persona_id:'#usage-persona'};
 const labels={scope_id:'逻辑会话',source_umo:'物理入口',purpose:'用途',model:'模型',provider_id:'供应商',persona_id:'角色'};
-const table=(title,headers,rows)=>`<div class="table-wrap"><table class="data" aria-label="${esc(title)}"><thead><tr>${headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(v=>`<td>${esc(String(v))}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="t3" style="text-align:center">当前筛选无记录</td></tr>`}</tbody></table></div>`;
+const table=(title,headers,rows)=>`<div class="table-wrap"><table class="data" aria-label="${esc(title)}"><thead><tr>${headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(v=>`<td>${esc(String(v))}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="t3 tc">当前筛选无记录</td></tr>`}</tbody></table></div>`;
 const card=(title,body)=>`<section class="card"><div class="card-head"><h3>${title}</h3></div><div class="card-body"><div class="card-body-inner">${body}</div></div></section>`;
 const options=(values,selected)=>Object.entries(values).map(([key,name])=>`<option value="${esc(key)}" ${key===selected?'selected':''}>${esc(name)}</option>`).join('');
 const amount=(value)=>value==null?'无金额记录':esc(String(value));
@@ -70,7 +71,7 @@ function renderDetails(){
     const cost=`${r.cost_amount==null?'未知':`${r.currency} ${r.cost_amount}`} · ${SOURCE[r.cost_source]||r.cost_source||'未报告'}`;
     const state=`${r.status} · ${r.billing_coverage}`;
     return `<tr><td>${esc(new Date(r.created_at*1000).toISOString().replace('T',' ').slice(0,19))}</td><td class="usage-model"><span class="cell-truncate" title="${esc(purpose)}">${esc(purpose)}</span></td><td>${fmt(u.input_total)} / ${fmt(u.output)}</td><td>${fmt(u.input_cached)}</td><td><span class="cell-truncate" title="${esc(cost)}">${esc(cost)}</span></td><td><span class="cell-truncate" title="${esc(state)}">${esc(state)}</span></td><td><button type="button" class="btn btn--gray" data-usage-detail="${i}" aria-expanded="${open}" aria-controls="${id}">${open?'收起':'展开'}</button></td></tr><tr id="${id}" ${open?'':'hidden'}><td colspan="7"><dl class="usage-detail">${Object.entries(fields).map(([k,v])=>`<div class="usage-detail-item"><dt>${k}</dt><dd>${esc(v==null||v===''?'未报告':String(v))}</dd></div>`).join('')}</dl></td></tr>`;
-  }).join('')||'<tr><td colspan="7" class="t3" style="text-align:center">当前筛选无记录</td></tr>'}</tbody></table></div>`);
+  }).join('')||'<tr><td colspan="7" class="t3 tc">当前筛选无记录</td></tr>'}</tbody></table></div>`);
 }
 function render(data,f,key){
 
@@ -101,12 +102,12 @@ function settingsBusyState(busy){
   enhanceSelects($('#usage-settings'));
 }
 async function openUsageSettings(){
-  const epoch=++settingsEpoch,d=$('#usage-settings-dialog');
+  const epoch=++settingsEpoch,scrim=$('#usageSettingsScrim');
   settingsBaseline=null;settingsBusyState(true);$('#usage-settings-status').textContent='正在读取最新设置…';
-  if(!d.open)d.showModal();
+  if(!scrim.classList.contains('is-open'))openScrim(scrim);
   try{
     const [providers,cfg]=await Promise.all([api('provider/list').catch(()=>null),api('config/all')]);
-    if(epoch!==settingsEpoch||!d.open)return;
+    if(epoch!==settingsEpoch||!scrim.classList.contains('is-open'))return;
     const providerSelect=settingsElement('compression','provider_id');
     providerSelect.innerHTML='<option value="">（默认主模型）</option>'+((providers?.llm)||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.id)}${x.model?' — '+esc(x.model):''}</option>`).join('');
     const baseline={};
@@ -123,14 +124,18 @@ async function openUsageSettings(){
   }catch(error){if(epoch===settingsEpoch)$('#usage-settings-status').textContent='读取设置失败，请关闭后重试：'+error.message;}
   finally{if(epoch===settingsEpoch)settingsBusyState(false);}
 }
-$('#usage-settings-dialog').addEventListener('close',()=>{settingsEpoch++;settingsBaseline=null;settingsBusyState(false);});
+export function closeUsageSettings(){
+  settingsEpoch++;settingsBaseline=null;settingsBusyState(false);
+  closeScrim($('#usageSettingsScrim'));
+}
+export function closeUsageTrend(){closeScrim($('#usageTrendScrim'));}
 $('#usage-settings-save').addEventListener('click',async()=>{
   if(settingsBusy||!settingsBaseline)return;
   if(SETTINGS_FIELDS.some(([g,k])=>!settingsElement(g,k).reportValidity()))return;
   const epoch=settingsEpoch;
   // R6：以本次打开时的配置为基线，只写用户实际改动；旧表单不能整组回写。
   const updates=SETTINGS_FIELDS.map(([group,key])=>({group,key,value:settingsValue(settingsElement(group,key))})).filter(x=>x.value!==settingsBaseline[x.group+'.'+x.key]);
-  if(!updates.length){$('#usage-settings-dialog').close();showToast('没有需要保存的修改','success');return;}
+  if(!updates.length){closeUsageSettings();showToast('没有需要保存的修改','success');return;}
   settingsBusyState(true);
   try{
     const latest=await api('config/all');
@@ -139,7 +144,7 @@ $('#usage-settings-save').addEventListener('click',async()=>{
       $('#usage-settings-status').textContent='这些设置已在其他页面更新。请关闭并重新打开设置，核对后再保存。';return;
     }
     await apiPost('config/save_batch',{updates});
-    if(epoch===settingsEpoch){$('#usage-settings-dialog').close();showToast('设置已保存','success');}
+    if(epoch===settingsEpoch){closeUsageSettings();showToast('设置已保存','success');}
     await loadUsage();
   }catch(error){if(epoch===settingsEpoch)$('#usage-settings-status').textContent='保存失败：'+error.message;}
   finally{if(epoch===settingsEpoch)settingsBusyState(false);}
@@ -169,7 +174,7 @@ export function loadUsage(reset=true){
   })().finally(()=>{flight=null;activeParams='';$('#usage-results').setAttribute('aria-busy','false');pager();});
   return flight;
 }
-export function disposeUsage(){disposeChart();disposeChart=()=>{};for(const id of ['usage-settings-dialog','usage-trend-dialog']){const dialog=document.getElementById(id);if(dialog?.open)dialog.close();}}
+export function disposeUsage(){disposeChart();disposeChart=()=>{};closeUsageSettings();closeUsageTrend();}
 export function usagePage(direction){const n=offset+direction*LIMIT;if(n<0||n>=total)return;offset=n;return loadUsage(false);}
 export function clearUsage(){sandboxConfirm('清空全部会话的用量台账？此操作不能通过剧情读档恢复。',async()=>{try{await apiPost('usage/clear',{confirm:'CLEAR_USAGE'});expanded.clear();await loadUsage();showToast('用量台账已清空','success');}catch(e){showToast(e.message);}},true,'CLEAR_USAGE');}
 // 本页委托一次；局部渲染和返回页面不会累积监听器。
@@ -188,10 +193,10 @@ $('#pane-usage').addEventListener('click',e=>{
   const button=e.target.closest('button');if(!button)return;
   const action=button.dataset.action;
   if(action==='usage-settings-open'){openUsageSettings();return;}
-  if(action==='usage-settings-close'){$('#usage-settings-dialog').close();return;}
-  if(action==='usage-trend-open'){$('#usage-trend-dialog').showModal();return;}
-  if(action==='usage-trend-close'){$('#usage-trend-dialog').close();return;}
-  if(action==='usage-clear'){$('#usage-settings-dialog').close();}
+  if(action==='usage-settings-close'){closeUsageSettings();return;}
+  if(action==='usage-trend-open'){openScrim($('#usageTrendScrim'));return;}
+  if(action==='usage-trend-close'){closeUsageTrend();return;}
+  if(action==='usage-clear'){closeUsageSettings();}
   if(button.dataset.usageRank!==undefined){const sel=dimension==='group'?FILTERS.scope_id:FILTERS[dimension];$(sel).value=button.dataset.usageRank;showAll=false;loadUsage();}
   else if(button.dataset.usageRemove){$(FILTERS[button.dataset.usageRemove]).value='';loadUsage();}
   else if(button.dataset.usageAll){showAll=!showAll;renderVisuals();}

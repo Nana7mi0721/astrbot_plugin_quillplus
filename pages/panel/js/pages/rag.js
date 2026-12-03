@@ -128,7 +128,7 @@ function pluginDocRow(d) {
           <div class="doc-meta">${d.chunk_count || 0} 个分块</div>
         </div>
         <!-- 与「模型选择」同款自绘下拉：原生 select 只作值存储，外观见 .sel-wrap -->
-        <select class="field doc-group-select" style="width:150px" data-source="${esc(d.source)}" aria-label="移动到分组" title="移动到分组">
+        <select class="field doc-group-select w-150" data-source="${esc(d.source)}" aria-label="移动到分组" title="移动到分组">
           ${groupOptions(d.group || "")}
         </select>
         <button type="button" class="btn btn--sm btn--destructive-tinted" data-action="rag-delete" data-value="${esc(d.source)}">删除</button>
@@ -160,7 +160,7 @@ function pluginBigHtml(docs, groups, index = null) {
   });
   const body = groups.map(g => docGroupHtml(g, byGroup.get(g) || []))
     .concat([ungroupedHtml(ungrouped)]).join("");
-  const target = `<select id="ragUploadTarget" class="field" style="width:150px" aria-label="上传到分组" title="上传到分组">
+  const target = `<select id="ragUploadTarget" class="field w-150" aria-label="上传到分组" title="上传到分组">
       <option value="">未分组</option>
       ${groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("")}
     </select>`;
@@ -225,7 +225,7 @@ function kbBigHtml(kbs) {
     actions: "",
     bodyHtml: kbs.length
       ? kbs.map(kbGroupHtml).join("")
-      : '<div class="fs-13 t3" style="padding:var(--sp-2) 0">AstrBot 面板里还没有配置知识库。去 AstrBot 面板的「知识库」页新建后回到这里刷新即可。</div>',
+      : '<div class="fs-13 t3 py-2">AstrBot 面板里还没有配置知识库。去 AstrBot 面板的「知识库」页新建后回到这里刷新即可。</div>',
     expanded: isBigExpanded(KB_BIG, true),
   });
 }
@@ -236,7 +236,7 @@ function kbGroupHtml(k) {
   const cached = _ragKbDocs.get(key);
   const expanded = isGroupExpanded(key, false);
   const metaHtml = k.init_error
-    ? `<span style="color:var(--orange-text)">${ICON_WARN} ${esc(k.init_error)}</span>`
+    ? `<span class="t-warn">${ICON_WARN} ${esc(k.init_error)}</span>`
     : `${k.doc_count || 0} 个文档 · ${k.chunk_count || 0} 个分块`;
   return groupHtml({
     key, kind: "kb", icon: ICON_BOOKS,
@@ -270,7 +270,7 @@ async function loadKBGroupDocs(group) {
       : `<div class="fs-13 t3">${data.available === false ? "AstrBot 内置知识库当前不可用" : "这个库还没有文档"}</div>`;
   } catch (e) {
     host.dataset.loaded = "0";
-    host.innerHTML = `<div class="fs-13" style="color:var(--red-text)">${esc(e.message)}</div>`;
+    host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`;
   }
 }
 
@@ -447,11 +447,11 @@ async function processRAGFiles(fileList) {
     }
   }
   if (fail === 0 && groupFail === 0) {
-    status.innerHTML = `<span style="color:var(--green-text)">✓ 已处理 ${ok} 个文件${whereHtml}，生成 ${chunks} 个分块</span>`;
+    status.innerHTML = `<span class="t-ok">✓ 已处理 ${ok} 个文件${whereHtml}，生成 ${chunks} 个分块</span>`;
   } else if (fail === 0) {
-    status.innerHTML = `<span style="color:var(--orange-text)">已上传 ${ok} 个文件，但有 ${groupFail} 个未能归入分组（分组可能已被删除），它们现在是「未分组」文档</span>`;
+    status.innerHTML = `<span class="t-warn">已上传 ${ok} 个文件，但有 ${groupFail} 个未能归入分组（分组可能已被删除），它们现在是「未分组」文档</span>`;
   } else {
-    status.innerHTML = `<span style="color:var(--orange-text)">完成：${ok} 成功，${fail} 失败（详见控制台）</span>`;
+    status.innerHTML = `<span class="t-warn">完成：${ok} 成功，${fail} 失败（详见控制台）</span>`;
   }
   loadRAG();
 }
@@ -496,7 +496,7 @@ async function testRAGSearch(btn) {
         : renderEmptyState("search", "没有匹配结果", "换个检索词，或调整返回结果数量");
       if(data.degraded?.length)host.insertAdjacentHTML("afterbegin",`<p class="hint">${esc(data.degraded.join("；"))}</p>`);
     } catch (e) {
-      host.innerHTML = `<div class="fs-13" style="color:var(--red-text)">${esc(e.message)}</div>`;
+      host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`;
     }
   });
 }

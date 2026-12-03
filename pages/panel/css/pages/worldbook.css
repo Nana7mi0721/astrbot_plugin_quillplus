@@ -13,8 +13,8 @@
 .wb-head:hover { background: var(--fill-quaternary); }
 .wb-head .chev { width: 16px; height: 16px; color: var(--label-3); transition: transform var(--dur-enter) var(--ease-enter); }
 .wb-item.is-open .wb-head .chev { transform: rotate(90deg); }
-.wb-name { font-size: 15px; font-weight: 600; }
-.wb-desc { font-size: 12px; color: var(--label-3); }
+.wb-name { font-size: var(--fs-15); font-weight: 600; }
+.wb-desc { font-size: var(--fs-12); color: var(--label-3); }
 .wb-body {
   display: grid;
   grid-template-rows: 0fr;
@@ -37,7 +37,7 @@
 .wb-filter-empty {
   padding: var(--sp-4) 0 var(--sp-2);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--fs-12);
   color: var(--label-3);
 }
 .wb-filter-empty[hidden] { display: none; }
@@ -50,23 +50,23 @@
 }
 .wb-entry + .wb-entry { margin-top: var(--sp-2); }
 .wb-entry-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
-/* 右侧：状态徽章常显；操作按钮悬停 / 聚焦时才显现 */
+/* 右侧：状态徽章常显；操作按钮低权重常显，悬停 / 聚焦时升到全不透明 */
 .wb-entry-aside { display: flex; align-items: center; gap: 6px; flex: none; }
 .wb-entry-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  opacity: 0;
+  opacity: .72;
   transition: opacity var(--dur-micro) var(--ease-standard);
 }
 .wb-entry:hover .wb-entry-actions,
 .wb-entry:focus-within .wb-entry-actions { opacity: 1; }
-.wb-entry-title { font-size: 13px; font-weight: 600; word-break: break-word; }
-.wb-entry-id { font-size: 11px; color: var(--label-3); font-family: var(--font-mono); }
+.wb-entry-title { font-size: var(--fs-13); font-weight: 600; word-break: break-word; }
+.wb-entry-id { font-size: var(--fs-11); color: var(--label-3); font-family: var(--font-mono); }
 .wb-entry-keys { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .wb-entry-content {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--fs-12);
   line-height: 16px;
   color: var(--label-2);
   white-space: pre-wrap;

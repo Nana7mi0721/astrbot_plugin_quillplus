@@ -124,10 +124,10 @@ function sandboxConfirm(msg, callback, isDanger = false) {
   if (isDanger && confirmWord) {
     const expected = String(confirmWord).trim().split(/\s+/)[0].normalize("NFC");
     $("#alertBody").innerHTML =
-      `<div class="danger-box" style="margin-bottom:var(--sp-3)">` +
+      `<div class="danger-box mb-3">` +
       `此操作<b>不可逆</b>。请输入确认词的第一个单词 <b>${esc(expected)}</b> 以继续：</div>` +
       `<input class="field field--wide" id="dangerInput" placeholder="请输入" autocomplete="off">` +
-      `<div class="hint" id="dangerHint" style="color:var(--red-text);display:none">输入不匹配</div>`;
+      `<div class="hint t-danger" id="dangerHint" style="display:none">输入不匹配</div>`;
     okBtn.className = "btn btn--destructive";
     okBtn.textContent = "执行不可逆操作";
     okBtn.disabled = true;
@@ -199,8 +199,8 @@ function showErrorDetail(title, msg) {
   $("#alertTitle").textContent = title;
   $("#alertMsg").textContent = "";
   $("#alertBody").innerHTML =
-    `<div class="danger-box" style="max-height:46vh;overflow:auto">` +
-    `<pre class="mono fs-13" style="white-space:pre-wrap;word-break:break-word;margin:0">${esc(msg)}</pre></div>`;
+    `<div class="danger-box scroll-y" style="max-height:46vh">` +
+    `<pre class="mono fs-13 pre-wrap m-0">${esc(msg)}</pre></div>`;
   const okBtn = $("#alertOk");
   okBtn.disabled = false;
   okBtn.className = "btn btn--filled";
