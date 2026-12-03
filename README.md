@@ -5,7 +5,7 @@
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![AstrBot Plugin](https://img.shields.io/badge/AstrBot-Plugin-indigo.svg)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-5.3.5-green.svg)]()
+[![Version](https://img.shields.io/badge/version-5.3.6-green.svg)]()
 [![License](https://img.shields.io/badge/license-AGPL--3.0-orange.svg)](./LICENSE)
 [![AstrBot](https://img.shields.io/badge/AstrBot-%3E%3D4.26.0-purple.svg)]()
 
@@ -482,8 +482,9 @@ quill_rag/              ──> 数据与检索层 (FAISS 向量库、SQLite 记
 
 ## 🗺️ 版本历史与路线图
 
-### 现行版本状态：`v5.3.5`
+### 现行版本状态：`v5.3.6`
 
+- ✅ **v5.3.6**：多格式角色卡生态与随卡导出；世界书规则编排与深度注入；分层记忆、角色知识页与检索评估；管理面板信息架构与可读性升级；正则与导入安全加固。
 - ✅ **v5.3.5**：模型真实用量与费用多维看板；后台任务注册表与安全取消；跨平台多入口会话组（防串台来源标注）；上下文自动压缩与检查点机制；修复流式旗标前置、重复发送死循环拦截与出厂素材安全体检。
 - ✅ **v5.3.4**：SillyTavern V2/V3 角色卡全通道导入与内嵌世界书转换；注入诊断黑盒（Trace 与漏斗分析）；世界书条目条件解锁；指令唤醒前缀自适应修复。
 - ✅ **v5.3.3**：管理面板按 macOS 27 Apple HIG 规范全面重塑；决策模式（Decision Mode）升级接入跨厂商结构化仲裁。
