@@ -32,6 +32,7 @@ MAX_SCAN_CHARS = 20000
 MAX_TOP_LEVEL_UNBOUNDED = 2
 _RISKY_REPEAT_HI = 20
 _RISKY_REPEAT_SPAN = 10
+_MAX_VARIABLE_REPEAT_PRODUCT = 65536
 
 _FORBIDDEN_GROUPS = (
     "(?=", "(?!", "(?<=", "(?<!", "(?>", "(?#",
@@ -41,9 +42,12 @@ _BACKREF_RE = re.compile(r"\\[1-9]")
 
 
 def _fold_codepoint(codepoint):
-    if 65 <= int(codepoint) <= 90:
-        return int(codepoint) + 32
-    return int(codepoint)
+    """大小写折叠；单码点 casefold 才可映射，多字符展开保留原值。"""
+    value = int(codepoint)
+    folded = chr(value).casefold()
+    if len(folded) == 1:
+        return ord(folded)
+    return value
 
 
 _SAMPLE_CODEPOINTS = frozenset(
@@ -51,7 +55,7 @@ _SAMPLE_CODEPOINTS = frozenset(
     for char in (
         "".join(chr(code) for code in range(128))
         + "你好中文测试αβγδεζηθАБВабв"
-        + "٠١٢٣٤٥٦٧٨٩éÉñÑßÜü日本語한국어😀"
+        + "٠١٢٣٤٥٦٧٨٩éÉñÑßÜüĀāĂăĄą日本語한국어😀"
         + "\u00a0\u2003\u3000"
     )
 )
@@ -98,6 +102,13 @@ def _find_forbidden_group(pattern):
 def _fold_interval(span):
     """把区间中的 ASCII 大写折叠为小写，供 IGNORECASE 首字符比较。"""
     low, high = int(span[0]), int(span[1])
+    # 小跨度区间逐码点折叠，覆盖 É/é 这类非 ASCII 大小写；大区间
+    # 仍按 ASCII 三段处理，避免为每个字符类付出全量扫描成本。
+    if high - low <= 256:
+        return _merge_intervals(
+            (_fold_codepoint(codepoint), _fold_codepoint(codepoint))
+            for codepoint in range(low, high + 1)
+        )
     pieces = []
     if low < 65:
         pieces.append((low, min(high, 64)))
@@ -228,6 +239,99 @@ def _ast_validate(pattern):
             return True
         return high > _RISKY_REPEAT_HI or (high - low) > _RISKY_REPEAT_SPAN
 
+    def is_variable_repeat(lo, hi):
+        """hi>1 且可取多个长度；用于相邻重叠检测。
+
+        `a?` 只贡献组合预算（repeat_choices=2），不作为独立风险量词，
+        避免把 `a?a?` 这类两次尝试的安全写法误判为指数回溯。
+        """
+        if is_unbounded(hi):
+            return True
+        try:
+            low, high = int(lo), int(hi)
+        except (TypeError, ValueError):
+            return True
+        return high > 1 and high > low
+
+    def repeat_choices(lo, hi):
+        """有界可变重复的长度选择数；无界重复交给独立的风险预算。"""
+        if is_unbounded(hi):
+            return 1
+        try:
+            low, high = int(lo), int(hi)
+        except (TypeError, ValueError):
+            return _MAX_VARIABLE_REPEAT_PRODUCT + 1
+        if high <= low:
+            return 1
+        return high - low + 1
+
+    def capped_product(*values):
+        product = 1
+        for value in values:
+            value = max(1, int(value or 1))
+            if product > _MAX_VARIABLE_REPEAT_PRODUCT // value:
+                return _MAX_VARIABLE_REPEAT_PRODUCT + 1
+            product *= value
+        return product
+
+    def variable_repeat_product(tokens):
+        """单条执行路径上有界可变重复的组合乘积。
+
+        互斥分支取最大者；空分支或首字符重叠的分支可能匹配同一段文本，
+        必须按求和估算，否则 `(?:a|)` 连写会被严重低估。
+        """
+        product = 1
+        for op, av in tokens:
+            if op in repeat_ops:
+                low, hi, body = av
+                product = capped_product(
+                    product, repeat_choices(low, hi),
+                    variable_repeat_product(body),
+                )
+            elif subpattern_op is not None and op is subpattern_op:
+                product = capped_product(product, variable_repeat_product(av[-1]))
+            elif branch_op is not None and op is branch_op:
+                branches = list(av[1])
+                values = [variable_repeat_product(branch) for branch in branches]
+                firsts = [sequence_first(branch) for branch in branches]
+                ambiguous = any(nullable for _chars, nullable in firsts)
+                if not ambiguous:
+                    for index, (chars, _nullable) in enumerate(firsts):
+                        if any(
+                            _chars_intersect(chars, other)
+                            for other, _ in firsts[:index]
+                        ):
+                            ambiguous = True
+                            break
+                if ambiguous:
+                    branch_product = 0
+                    for value in values:
+                        branch_product = min(
+                            _MAX_VARIABLE_REPEAT_PRODUCT + 1,
+                            branch_product + value,
+                        )
+                else:
+                    branch_product = max(values, default=1)
+                product = capped_product(product, branch_product)
+            if product > _MAX_VARIABLE_REPEAT_PRODUCT:
+                return product
+        return product
+
+    def contains_unbounded(tokens):
+        """是否含有无界量词；仅用于决定可空分隔符是否保留尾部风险。"""
+        for op, av in tokens:
+            if op in repeat_ops:
+                _low, hi, body = av
+                if is_unbounded(hi) or contains_unbounded(body):
+                    return True
+            elif subpattern_op is not None and op is subpattern_op:
+                if contains_unbounded(av[-1]):
+                    return True
+            elif branch_op is not None and op is branch_op:
+                if any(contains_unbounded(branch) for branch in av[1]):
+                    return True
+        return False
+
     def category_matches(category, codepoint):
         char = chr(codepoint)
         if category is category_word:
@@ -275,8 +379,12 @@ def _ast_validate(pattern):
             return list(_fold_interval(item_av))
         return []
 
-    def token_first(op, av):
-        """返回 ((显式区间, 常见字符样本), 是否可匹配空串)。"""
+    def token_chars(op, av, last=False):
+        """返回 ((显式区间, 常见字符样本), 是否可匹配空串)。
+
+        last=True 时取序列末字符，用于识别 `(?:ab)` 这类以 b 结尾、
+        不能与后续 a 开头量词重叠的组。
+        """
         if literal_op is not None and op is literal_op:
             codepoint = _fold_codepoint(av)
             return (((codepoint, codepoint),), frozenset((codepoint,))), False
@@ -326,35 +434,39 @@ def _ast_validate(pattern):
             ), False
         if op in repeat_ops:
             _lo, _hi, body = av
-            first, body_nullable = sequence_first(body)
-            return first, int(_lo) == 0 or body_nullable
+            chars, body_nullable = sequence_chars(body, last)
+            return chars, int(_lo) == 0 or body_nullable
         if subpattern_op is not None and op is subpattern_op:
-            return sequence_first(av[-1])
+            return sequence_chars(av[-1], last)
         if branch_op is not None and op is branch_op:
-            first = _EMPTY_CHARS
+            chars = _EMPTY_CHARS
             nullable = False
             for branch in av[1]:
-                branch_first, branch_nullable = sequence_first(branch)
-                first = _chars_union(first, branch_first)
+                branch_chars, branch_nullable = sequence_chars(branch, last)
+                chars = _chars_union(chars, branch_chars)
                 nullable = nullable or branch_nullable
-            return first, nullable
+            return chars, nullable
         if at_op is not None and op is at_op:
             return _EMPTY_CHARS, True
         # 未知/零宽操作按可消费处理，交给 forbidden 检查兜底。
         return _ALL_CHARS, False
 
-    def sequence_first(tokens):
-        first = _EMPTY_CHARS
-        for op, av in tokens:
-            token_chars, nullable = token_first(op, av)
-            first = _chars_union(first, token_chars)
+    def sequence_chars(tokens, last=False):
+        chars = _EMPTY_CHARS
+        iterable = reversed(tokens) if last else tokens
+        for op, av in iterable:
+            token_chars_result, nullable = token_chars(op, av, last)
+            chars = _chars_union(chars, token_chars_result)
             if not nullable:
-                return first, False
-        return first, True
+                return chars, False
+        return chars, True
 
-    def repeat_descriptor(body):
-        first, _nullable = sequence_first(body)
-        return (first,)
+    def sequence_first(tokens):
+        return sequence_chars(tokens, False)
+
+    def repeat_descriptor(body, last=False):
+        chars, _nullable = sequence_chars(body, last)
+        return (chars,)
 
     def descriptors_overlap(left, right):
         for left_desc in left:
@@ -389,7 +501,16 @@ def _ast_validate(pattern):
                 if trail and token_lead and descriptors_overlap(trail, token_lead):
                     hazard = True
                 if token_nullable:
-                    trail = list(trail) + list(token_trail)
+                    # 有界可选分隔符（如 [-/ ]?）本身不制造指数回溯；当
+                    # 左右都不是无界量词时，可把它当作边界，组合预算会
+                    # 统计“分隔符出现/省略”这两条路径。含无界量词时仍
+                    # 保留 tail，防止 `a+\s?a+` 省略分隔符后退化成 a+a+。
+                    if strict_nullable or (
+                        token_lead and descriptors_overlap(trail, token_lead)
+                    ):
+                        trail = list(trail) + list(token_trail)
+                    else:
+                        trail = list(token_trail)
                 else:
                     trail = list(token_trail)
                     opening = False
@@ -403,9 +524,18 @@ def _ast_validate(pattern):
                 sequence_edges(body)
             )
             nullable = int(low) == 0 or body_nullable
-            if is_expensive_repeat(low, hi):
-                descriptor = repeat_descriptor(body)
-                return [descriptor], [descriptor], body_content, nullable, body_hazard
+            # 小跨度可变重复（a{1,11}）本身不触发大跨度预算，但与同类
+            # 量词相邻时同样可指数回溯；必须参与尾部重叠检测。
+            if is_expensive_repeat(low, hi) or is_variable_repeat(low, hi):
+                lead_descriptor = repeat_descriptor(body, False)
+                trail_descriptor = repeat_descriptor(body, True)
+                return (
+                    [lead_descriptor],
+                    [trail_descriptor],
+                    body_content,
+                    nullable,
+                    body_hazard,
+                )
             if not repeat_can_loop(hi):
                 # `?` 只执行一次，组内风险量词仍可能与组外量词相连，但
                 # 不应把组本身再算作一个可重复回溯源。
@@ -472,6 +602,9 @@ def _ast_validate(pattern):
                 risk_count = branch_count
         return None, risk_count
 
+    strict_nullable = contains_unbounded(parsed)
+    if variable_repeat_product(parsed) > _MAX_VARIABLE_REPEAT_PRODUCT:
+        return "regex_unbounded_quantifier_limit"
     reason, _risk_count = walk(parsed, False, 0)
     return reason
 

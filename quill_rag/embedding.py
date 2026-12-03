@@ -57,11 +57,12 @@ class QuillEmbeddingProvider:
                     if not result:
                         raise RuntimeError("API embedding returned empty response")
                     dim = len(result[0])
-                    if self._api_dim and dim != self._api_dim:
-                        raise ValueError(
-                            "API embedding 维度与既有索引不一致"
-                            f"（返回 {dim} 维，索引 {self._api_dim} 维）"
-                        )
+                    # M6 UX P1：健康 API 响应是维度事实。用户切换不同维度的
+                    # Embedding 模型时，这里不能把新维度当故障拒绝，否则
+                    # `reindex()` 也会被永久锁死。旧索引的维度差异由
+                    # FaissVectorStore 在 add/search/reindex 中负责重建或提示；
+                    # 这里仍只保留「API 失败/空返回不得静默回落本地异维」
+                    # 的防线（见下方 `if self._api_dim`）。
                     self._dim = dim
                     self._api_dim = dim
                     return result

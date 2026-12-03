@@ -139,6 +139,9 @@ function sandboxConfirm(msg, callback, isDanger = false) {
       $("#dangerHint").style.display = matched ? "none" : "block";
     });
     okBtn.onclick = () => {
+      if (okBtn.disabled) return;
+      okBtn.disabled = true;
+      okBtn.onclick = null;
       const v = ($("#dangerInput").value || "").trim().split(/\s+/)[0].normalize("NFC");
       if (v === expected) { closeAlert(); if (callback) callback(); }
     };
@@ -149,7 +152,13 @@ function sandboxConfirm(msg, callback, isDanger = false) {
 
   okBtn.className = isDanger ? "btn btn--destructive" : "btn btn--filled";
   okBtn.textContent = isDanger ? "删除" : "确定";
-  okBtn.onclick = () => { closeAlert(); if (callback) callback(); };
+  okBtn.onclick = () => {
+    if (okBtn.disabled) return;
+    okBtn.disabled = true;
+    okBtn.onclick = null;
+    closeAlert();
+    if (callback) callback();
+  };
   openScrim(scrim);
   // 危险操作默认落在取消键，避免用户习惯性按 Enter/Space 直接删库。
   setTimeout(() => (isDanger ? cancelBtn : okBtn).focus(), 60);
@@ -169,6 +178,9 @@ function sandboxPrompt(msg, def, callback) {
   okBtn.className = "btn btn--filled";
   okBtn.textContent = "确定";
   okBtn.onclick = () => {
+    if (okBtn.disabled) return;
+    okBtn.disabled = true;
+    okBtn.onclick = null;
     const val = ($("#promptInput").value || "").trim();
     closeAlert();
     if (callback) callback(val);

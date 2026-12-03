@@ -726,10 +726,12 @@ class MemoryStore:
                 return existing[0]
             await connection.execute(
                 "INSERT INTO knowledge_pages(page_id,session_id,template_key,title,"
-                "generated_body,source_refs_json,covered_revision,freshness_status,"
-                "last_error,updated_at) VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                "generated_body,source_refs_json,covered_revision,generation_version,"
+                "freshness_status,last_error,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
                 (page_id, session_id, template_key, title, generated_body,
-                 refs_json, int(covered_revision or 0), freshness_status, last_error))
+                 refs_json, int(covered_revision or 0), version_increment,
+                 freshness_status, last_error))
             return page_id
         return await self._exec_tx(upsert)
 

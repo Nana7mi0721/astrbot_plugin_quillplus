@@ -45,26 +45,32 @@ async function backupRestore(input) {
     `将从「${fileName}」（${sizeText}）恢复全部数据。\n` +
     "这会覆盖当前角色卡、世界书、记忆、配置与对话记录，且不可撤销。",
     async () => {
-      await withBusy(btn, "恢复中…", async () => {
-        try {
-          // 走 base64 + JSON：面板沙箱无法携带鉴权直连 fetch，只能经 bridge
-          const buf = await file.arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          let bin = "";
-          const CHUNK = 0x8000;
-          for (let i = 0; i < bytes.length; i += CHUNK) {
-            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-          }
-          const data = await apiPost("/backup/restore_base64", { b64_data: btoa(bin) });
-          const msg = (data && (data.message || (data.data && data.data.message))) || "恢复完成";
-          showToast(msg, "success");
-          // 恢复后各模块内存态已过期，全部重新拉取
-          loadWR(); loadWB(); loadPersonas(); loadRAG(); loadRAGModelInfo();
-          switchMemorySub("overview");
-          loadGlobalSettings(); loadHealth();
-        } catch (e) { showErrorDetail("恢复失败", e.message); }
-        finally { input.value = ""; }
-      });
+      // 忙碌期间禁用文件输入框：仅靠 label 的 pointer-events 挡不住键盘再次选择。
+      input.disabled = true;
+      try {
+        await withBusy(btn, "恢复中…", async () => {
+          try {
+            // 走 base64 + JSON：面板沙箱无法携带鉴权直连 fetch，只能经 bridge
+            const buf = await file.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            let bin = "";
+            const CHUNK = 0x8000;
+            for (let i = 0; i < bytes.length; i += CHUNK) {
+              bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+            }
+            const data = await apiPost("/backup/restore_base64", { b64_data: btoa(bin) });
+            const msg = (data && (data.message || (data.data && data.data.message))) || "恢复完成";
+            showToast(msg, "success");
+            // 恢复后各模块内存态已过期，全部重新拉取
+            loadWR(); loadWB(); loadPersonas(); loadRAG(); loadRAGModelInfo();
+            switchMemorySub("overview");
+            loadGlobalSettings(); loadHealth();
+          } catch (e) { showErrorDetail("恢复失败", e.message); }
+        });
+      } finally {
+        input.disabled = false;
+        input.value = "";
+      }
     },
     true,
     "RESTORE"

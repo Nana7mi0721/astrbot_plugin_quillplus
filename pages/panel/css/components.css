@@ -814,7 +814,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 .badge--pink   { background: var(--pink-fill);   color: var(--pink-text); }
 
 /* 关键徽章用实心填充 + 形状区分（常驻 / 禁用） */
-.badge--const { background: var(--orange-fill); color: var(--orange-text); border: .5px solid var(--orange); }
+.badge--const { background: var(--orange-fill); color: var(--orange-text-strong); border: .5px solid var(--orange); }
 .badge--off { background: var(--fill-secondary); color: var(--label-2); }
 
 .tag {

@@ -258,6 +258,9 @@ class FaissVectorStore:
             base = faiss.IndexFlatIP(dim)
             self._index = faiss.IndexIDMap(base)
             self.dim = dim
+            # 实际建成/重建后的维度即当前事实；同步 expected_dim，避免后续
+            # load_index 仍拿切换前的启动期提示把刚建好的索引再次判为不匹配。
+            self.expected_dim = dim
             logger.info(f"[Quill RAG] 新建 FAISS 索引 (dim={dim})")
         except ImportError:
             # faiss 不可用：_index 保持 None，add() 走「文本入库暂不可检索」分支
@@ -770,7 +773,7 @@ class FaissVectorStore:
                     if backup.exists():os.replace(backup,path)
                     elif not existed:path.unlink(missing_ok=True)
                     raise
-                self._index=candidate;self.dim=dimension;self._dim_mismatch=False
+                self._index=candidate;self.dim=dimension;self.expected_dim=dimension;self._dim_mismatch=False
                 self._last_rebuild={'reason':'manual_reindex','chunks':len(rows),'to':dimension}
                 committed=True
         finally:

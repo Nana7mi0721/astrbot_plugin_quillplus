@@ -53,6 +53,7 @@
   --green: #34C759;   --green-text: #008932;   /* 4.54:1 */ /* check_style: allow MAC001 */
   --red: #FF383C;     --red-text: #E9152D;     /* 4.56:1 */ /* check_style: allow MAC001 */
   --orange: #FF8D28;  --orange-text: #C55300;  /* 4.55:1 */ /* check_style: allow MAC001 */
+  --orange-text-strong: #8A3A00;               /* check_style: allow MAC001 */
   --yellow: #FFCC00;  --yellow-text: #A16A00;  /* 4.59:1 */ /* check_style: allow MAC001 */
   --indigo: #6155F5;  --indigo-text: #4B3FD4;  /* 7.09:1 */ /* check_style: allow MAC001 */
   --purple: #CB30E0;  --purple-text: #A020B4;  /* 6.25:1 */ /* check_style: allow MAC001 */
@@ -265,6 +266,7 @@
   --green: #30D158;   --green-text: #30D158;   /* check_style: allow MAC001 */
   --red: #FF4245;     --red-text: #FF6961;     /* check_style: allow MAC001 */
   --orange: #FF9230;  --orange-text: #FFA95C;  /* check_style: allow MAC001 */
+  --orange-text-strong: #FFC078;               /* check_style: allow MAC001 */
   --yellow: #FFD600;  --yellow-text: #FFD600;  /* check_style: allow MAC001 */
   --indigo: #6D7CFF;  --indigo-text: #8A96FF;  /* check_style: allow MAC001 */
   --purple: #DB34F2;  --purple-text: #DB34F2;  /* check_style: allow MAC001 */

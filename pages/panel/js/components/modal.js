@@ -5,7 +5,7 @@ import { closeSelMenus } from "../components/select.js";
 import { $, esc } from "../utils.js";
 
 const SCRIM_STACK = Object.freeze([
-  "cropScrim", "alertScrim", "exportScrim", "astrbotScrim", "textScrim", "scrim",
+  "cropScrim", "alertScrim", "textScrim", "exportScrim", "astrbotScrim", "scrim",
 ]);
 
 export { EMPTY_ICON, SCRIM_STACK, autoSizeModalTextareas, closeModal, closeScrim, openModal, openScrim, renderEmptyState };
@@ -51,7 +51,24 @@ function closeScrim(scrim) {
     // 仍有多层弹层打开时，不解锁滚动、不归还焦点
     const stillOpen = SCRIM_STACK
       .some(id => { const s = document.getElementById(id); return s && s.classList.contains("is-open"); });
-    if (stillOpen) return;
+    if (stillOpen) {
+      // 关闭上层弹层后，焦点必须回到仍在打开的最上层，否则 activeElement
+      // 会停在已隐藏的按钮上，Tab 焦点陷阱随即失效。
+      const top = SCRIM_STACK
+        .map(id => document.getElementById(id))
+        .find(s => s && s.classList.contains("is-open") && !s.classList.contains("is-closing"));
+      if (top) {
+        const box = top.querySelector(".modal, .alert");
+        const candidates = box ? [...box.querySelectorAll(
+          "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), " +
+          "select:not([disabled]), button:not([disabled]), a[href], " +
+          "[tabindex]:not([tabindex='-1'])"
+        )].filter(el => el.offsetParent !== null) : [];
+        const target = candidates[0] || box;
+        if (target) target.focus({ preventScroll: true });
+      }
+      return;
+    }
     const c = $("#content");
     if (c) { c.style.overflow = ""; c.scrollTop = S._scrollLockTop; }
     if (S._lastFocused && S._lastFocused.isConnected) { try { S._lastFocused.focus({ preventScroll: true }); } catch (_) {} }

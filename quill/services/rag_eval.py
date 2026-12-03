@@ -12,7 +12,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 import time
+import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -45,8 +47,20 @@ class EvalRootError(ValueError):
 
 # 用例与快照各自串行化：读-改-写必须在同一把锁内完成，否则两个面板请求
 # 可以互相覆盖；快照锁同时保护「读取上一份 → 写新文件 → 轮转」整段。
-_CASES_LOCK = asyncio.Lock()
-_SNAPSHOTS_LOCK = asyncio.Lock()
+# P2：锁按运行中的事件循环惰性创建。模块级 asyncio.Lock 在插件重载或
+# 多 loop 环境下可能绑定旧 loop，随后抛 "is bound to a different event loop"。
+_EVAL_LOCKS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_EVAL_LOCKS_GUARD = threading.Lock()
+
+
+def _locks_for_running_loop() -> tuple[asyncio.Lock, asyncio.Lock]:
+    loop = asyncio.get_running_loop()
+    with _EVAL_LOCKS_GUARD:
+        pair = _EVAL_LOCKS.get(loop)
+        if pair is None:
+            pair = (asyncio.Lock(), asyncio.Lock())
+            _EVAL_LOCKS[loop] = pair
+    return pair
 
 
 def _now_iso() -> str:
@@ -385,7 +399,7 @@ def _diff(previous: dict | None, current: dict) -> dict:
 async def load_cases(root: str | Path) -> list[dict]:
     """读取用例集；文件 I/O 在线程池中执行并与其他读写串行化。"""
     cases_path(root)  # 先校验 root，空值立即失败
-    async with _CASES_LOCK:
+    async with _locks_for_running_loop()[0]:
         return await asyncio.to_thread(_load_cases_sync, root)
 
 
@@ -417,7 +431,7 @@ def _write_cases_sync(root: str | Path, cases) -> list[dict]:
 async def save_cases(root: str | Path, cases: list[dict]) -> list[dict]:
     """覆盖写入用例集；返回实际落盘的合法条目（空 question 已剔除）。"""
     cases_path(root)
-    async with _CASES_LOCK:
+    async with _locks_for_running_loop()[0]:
         return await asyncio.to_thread(_write_cases_sync, root, cases)
 
 
@@ -442,7 +456,7 @@ async def upsert_cases(root: str | Path, updates: list[dict], *,
     if not isinstance(updates, list):
         raise ValueError("cases 必须是数组")
     limit = max(1, min(int(max_cases or MAX_CASES), MAX_CASES))
-    async with _CASES_LOCK:
+    async with _locks_for_running_loop()[0]:
         return await asyncio.to_thread(_upsert_cases_sync, root, updates, limit)
 
 
@@ -456,7 +470,7 @@ def _delete_case_sync(root: str | Path, case_id: str) -> list[dict]:
 
 async def delete_case(root: str | Path, case_id: str) -> list[dict]:
     cases_path(root)
-    async with _CASES_LOCK:
+    async with _locks_for_running_loop()[0]:
         return await asyncio.to_thread(_delete_case_sync, root, case_id)
 
 
@@ -505,7 +519,7 @@ async def run_eval(retriever, wb_manager, cases: list[dict], *,
         "metrics": _summarize(run_rows),
         "cases": run_rows,
     }
-    async with _SNAPSHOTS_LOCK:
+    async with _locks_for_running_loop()[1]:
         await asyncio.to_thread(_persist_snapshot, root, payload, keep)
     return payload
 
@@ -536,7 +550,7 @@ def _persist_snapshot(root: str | Path, payload: dict, keep: int) -> dict:
 async def load_snapshots(root: str | Path) -> list[dict]:
     """读取快照；文件 I/O 在线程池中执行并与其他读写串行化。"""
     snapshot_dir(root)
-    async with _SNAPSHOTS_LOCK:
+    async with _locks_for_running_loop()[1]:
         return await asyncio.to_thread(_load_snapshots_sync, root)
 
 
