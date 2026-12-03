@@ -1,11 +1,12 @@
 /* M3 长任务面板：只轮询真实路由，离开页面即停止轮询。 */
 import { api, apiPost } from "../api.js";
-import { $, esc } from "../utils.js";
+import { $, esc, formatSessionId } from "../utils.js";
 import { sandboxConfirm, showToast } from "../components/feedback.js";
+import { fetchOriginRows, fillOriginSelect, readSelectOrManual } from "../components/sessioncatalog.js";
+import { labelOf, TASK_ACTIVE_STATUSES, TASK_KIND_LABELS, TASK_STATUS_LABELS } from "../labels.js";
 let timer = null, serial = 0, storageLoading = false;
-const statusNames = { queued:"等待中", running:"执行中", cancelling:"取消中", cancelled:"已取消", completed:"已完成", failed:"失败" };
-const kindNames = { memory_summary:"增量总结", idle_reflection:"闲时反思", memory_import:"导入记忆", rag_reinitialize:"重建检索组件", memory_prune:"修剪记忆", chat_log_retention:"清理过期对话" };
-const active = row => ["queued","running","cancelling"].includes(row.status);
+let originCatalogLoaded = false, originCatalogLoading = false;
+const active = row => TASK_ACTIVE_STATUSES.includes(row.status);
 const cardContent = (title, body) => `<div class="card-head"><h3>${esc(title)}</h3></div><div class="card-body"><div class="card-body-inner">${body}</div></div>`;
 async function refreshStorage() {
   if (storageLoading) return;
@@ -23,21 +24,36 @@ async function refreshStorage() {
   } catch (error) { host.innerHTML = cardContent("存储状态", `<p class="row-desc">暂不可读：${esc(error.message)}</p>`); }
   finally { storageLoading = false; host.setAttribute("aria-busy","false"); }
 }
-export async function loadTasks() {
+async function ensureOriginCatalog(force = false) {
+  if ((originCatalogLoaded && !force) || originCatalogLoading) return;
+  originCatalogLoading = true;
+  try {
+    const rows = await fetchOriginRows();
+    fillOriginSelect($("#scope-umo"), rows, { placeholder: "选择会话入口…" });
+    originCatalogLoaded = true;
+  } catch (_) {
+    // 失败时保留手动输入路径，下次进入任务页再重试。
+  } finally {
+    originCatalogLoading = false;
+  }
+}
+export async function loadTasks(forceOriginCatalog = false) {
   clearTimeout(timer);
   const id = ++serial;
   const host = $("#tasks-list"); host.setAttribute("aria-busy","true");
   try {
     // 存储锁等待不能挡住任务列表与取消按钮。
     refreshStorage();
+    ensureOriginCatalog(forceOriginCatalog);
     const tasks = await api("tasks/list");
     if (id !== serial) return;
     const rows = tasks.items || [];
     host.innerHTML = cardContent("任务列表", `<div class="table-wrap"><table class="data" aria-label="后台任务"><thead><tr><th scope="col">任务</th><th scope="col">目标</th><th scope="col">状态</th><th scope="col">进度</th><th scope="col">结果</th><th scope="col">操作</th></tr></thead><tbody>${rows.length ? rows.map(row => {
       const result = row.result || {};
       const summary = Object.entries(result).filter(([key]) => ["processed","stored","imported","failed","duplicates"].includes(key)).map(([key,value]) => `${({processed:"处理",stored:"写入",imported:"新增",failed:"失败",duplicates:"重复"})[key]} ${typeof value === "boolean" ? Number(value) : value}`).join(" · ");
-      return `<tr><td>${esc(kindNames[row.kind] || "后台处理")}<span class="task-id mono">${esc(row.task_id.slice(0,8))}</span></td><td><span class="cell-truncate task-target" title="${esc(row.key)}">${esc(row.key)}</span></td><td class="task-state"><span class="badge ${row.status==="failed" ? "badge--red" : row.status==="completed" ? "badge--green" : ""}">${esc(statusNames[row.status] || row.status)}</span></td><td>${row.progress} / ${row.total ?? "未知"}</td><td><span class="cell-truncate task-result" title="${esc(summary || row.message || "")}">${esc(summary || row.message || "暂无")}</span></td><td>${active(row) && row.status !== "cancelling" ? `<button type="button" class="btn btn--gray" data-action="tasks-cancel" data-task-id="${esc(row.task_id)}">取消</button>` : ""}</td></tr>`;
-    }).join("") : '<tr><td colspan="6" class="t3 tc">暂无后台任务</td></tr>'}</tbody></table></div>`);
+      const target = String(row.key || "").includes("::") ? formatSessionId(row.key) : row.key;
+      return `<tr><td>${esc(labelOf(row.kind, TASK_KIND_LABELS, "后台处理"))}<span class="task-id mono">${esc(row.task_id.slice(0,8))}</span></td><td><span class="cell-truncate task-target" title="${esc(row.key)}">${esc(target)}</span></td><td class="task-state"><span class="badge ${row.status==="failed" ? "badge--red" : row.status==="completed" ? "badge--green" : ""}">${esc(labelOf(row.status, TASK_STATUS_LABELS))}</span></td><td>${row.progress} / ${row.total ?? "未知"}</td><td><span class="cell-truncate task-result" title="${esc(summary || row.message || "")}">${esc(summary || row.message || "暂无")}</span></td><td>${active(row) && row.status !== "cancelling" ? `<button type="button" class="btn btn--gray" data-action="tasks-cancel" data-task-id="${esc(row.task_id)}">取消</button>` : ""}</td></tr>`;
+    }).join("") : '<tr><td colspan="6" class="t3 tc">暂无后台任务。可从动态记忆或检索诊断发起增量总结、知识页刷新或检索评估。<div class="mt-2"><button type="button" class="btn btn--sm btn--gray" data-action="tab" data-tab="memory">前往动态记忆</button></div></td></tr>'}</tbody></table></div>`);
     if (rows.some(active)) timer = setTimeout(() => {
       if (document.querySelector("#pane-tasks")?.classList.contains("is-active") && !document.hidden) loadTasks();
     }, 1500);
@@ -52,8 +68,9 @@ export function cancelTask(taskId) {
   });
 }
 export async function inspectScope() {
-  const umo = $("#scope-umo").value.trim(), persona = $("#scope-persona").value.trim();
-  if (!umo) { showToast("请填写会话 UMO", "warning"); return; }
+  const umo = readSelectOrManual($("#scope-umo"), $("#scope-umo-manual"));
+  const persona = $("#scope-persona").value.trim();
+  if (!umo) { showToast("请选择会话入口", "warning"); return; }
   const query = new URLSearchParams({umo});
   if (persona) query.set("persona_id",persona);
   try { $("#scope-result").textContent = JSON.stringify(await api("scope/resolve?" + query),null,2); }

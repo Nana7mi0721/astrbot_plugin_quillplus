@@ -1,10 +1,11 @@
 /* M7 会话组：列表为主，新建/编辑使用统一模态框；先预览共享范围，再提交。 */
 import { api, apiPost } from "../api.js";
-import { $, $$, esc } from "../utils.js";
+import { $, $$, esc, formatSessionId } from "../utils.js";
 import { showToast, sandboxConfirm } from "../components/feedback.js";
 import { closeModal, closeScrim, openModal, openScrim } from "../components/modal.js";
 import { enhanceSelects } from "../components/select.js";
 import { S } from "../state.js";
+import { MESSAGE_ROLE_LABELS, ORIGIN_KIND_LABELS, labelOf } from "../labels.js";
 
 let inventory={groups:[],origins:[],actors:[]}, cards=[], preview=null, initialized=false, dirty=false;
 
@@ -26,7 +27,6 @@ function originName(o) {
   const label=String(o?.label||"").trim();
   if (label) return label;
   const [platform,kind,session]=String(o?.umo||"").split(":");
-  const kinds={FriendMessage:"私聊",GroupMessage:"群聊",TempMessage:"临时会话",GuildMessage:"频道"};
   let short=session;
   if (String(session||"").startsWith("webchat!")) {
     const parts=String(session).split("!");
@@ -35,7 +35,13 @@ function originName(o) {
     if (tail.length>12&&tail.slice(8).includes("-")) tail=tail.slice(0,6);
     short=parts[2]?`${parts[1]||""}#${tail.slice(0,12)}`:parts[1]||session;
   }
-  return [platform,kinds[kind]||kind,short].filter(Boolean).join(" ")||o?.umo||"历史来源";
+  return [platform,ORIGIN_KIND_LABELS[kind]||kind,short].filter(Boolean).join(" ")||o?.umo||"历史来源";
+}
+
+function originNameByRef(value) {
+  const raw=String(value||"");
+  const hit=inventory.origins.find(o=>o.umo===raw||o.origin_key===raw);
+  return hit?originName(hit):raw;
 }
 
 function groupFormHtml(group) {
@@ -57,6 +63,7 @@ export async function loadGroups() {
   try {
     const [data,personas]=await Promise.all([api("groups/list"),api("persona/list")]);
     inventory=data; cards=Array.isArray(personas)?personas:(personas.items||personas.personas||[]);
+    S._personas=cards;
     $("#groups-list").innerHTML=data.groups.filter(g=>g.active).map(group=>{
       const members=data.origins.filter(o=>o.scope_id===group.scope_id);
       return `<article class="card group-card">
@@ -103,7 +110,7 @@ export function editGroup(id="") {
   }
   $("#group-members").innerHTML=inventory.origins.map(o=>{
     const foreign=o.scope_id&&o.scope_id!==group?.scope_id;
-    return `<div class="group-member"><label class="check"><input type="checkbox" data-group-member="${esc(o.origin_key)}" ${o.scope_id===group?.scope_id&&group?"checked":""} ${foreign?"disabled":""}><span>${esc(originName(o))} <small>${esc(o.platform_id)} · ${esc(o.message_type)}${foreign?" · 已在其他组":""}</small></span></label>${!group&&!foreign?`<label class="check group-history"><input type="checkbox" data-group-history="${esc(o.origin_key)}">纳入该入口同角色的旧记忆与日志</label>`:""}</div>`;
+    return `<div class="group-member"><label class="check"><input type="checkbox" data-group-member="${esc(o.origin_key)}" ${o.scope_id===group?.scope_id&&group?"checked":""} ${foreign?"disabled":""}><span>${esc(originName(o))} <small>${esc(o.platform_id)} · ${esc(labelOf(o.message_type,ORIGIN_KIND_LABELS))}${foreign?" · 已在其他组":""}</small></span></label>${!group&&!foreign?`<label class="check group-history"><input type="checkbox" data-group-history="${esc(o.origin_key)}">纳入该入口同角色的旧记忆与日志</label>`:""}</div>`;
   }).join("")||'<p class="t2">尚未观测到入口，请先从该入口发送 /quill。</p>';
   enhanceSelects($("#modalBody"));
   preview=null; dirty=false;
@@ -124,7 +131,7 @@ export async function previewGroup() {
     const data=readForm(); const result=await apiPost("groups/preview",data);
     preview={data,result};
     const NL=String.fromCharCode(10);
-    $("#group-preview").textContent=`共享角色：${personaName(data.persona_id)}${NL}共享入口：${NL}${result.affected.join(NL)}${NL}退出入口：${NL}${result.removed.join(NL)||"无"}${NL}复制状态：${Object.entries(result.state_vars).map(([key,value])=>key+"："+String(value)).join("；")||"无"}${NL}纳入的旧历史：${NL}${result.history.map(h=>h.session_id+"："+h.memories+" 条记忆，"+h.logs+" 条日志"+NL+h.samples.map(s=>s.role+": "+s.text).join(NL)).join(NL)||"无，从此刻开始共享"}${NL}${NL}同组入口可以看到共享剧情与角色状态；同组不代表同一个人。由管理员在此面板移除入口后恢复该入口原有独立数据，已分享的信息无法收回。`;
+    $("#group-preview").textContent=`共享角色：${personaName(data.persona_id)}${NL}共享入口：${NL}${result.affected.map(originNameByRef).join(NL)}${NL}退出入口：${NL}${result.removed.map(originNameByRef).join(NL)||"无"}${NL}复制状态：${Object.entries(result.state_vars).map(([key,value])=>key+"："+String(value)).join("；")||"无"}${NL}纳入的旧历史：${NL}${result.history.map(h=>formatSessionId(h.session_id)+"："+h.memories+" 条记忆，"+h.logs+" 条日志"+NL+h.samples.map(s=>labelOf(s.role,MESSAGE_ROLE_LABELS)+": "+s.text).join(NL)).join(NL)||"无，从此刻开始共享"}${NL}${NL}同组入口可以看到共享剧情与角色状态；同组不代表同一个人。由管理员在此面板移除入口后恢复该入口原有独立数据，已分享的信息无法收回。`;
     $("#modalSaveBtn").disabled=false;
   } catch(error) { invalidate(); showToast(error.message,"error"); }
 }
@@ -156,7 +163,7 @@ export async function showGroupRecent(id) {
   try {
     const group=inventory.groups.find(g=>g.scope_id===id);
     const result=await api("groups/recent?"+new URLSearchParams({scope_id:id,persona_id:group.persona_id}));
-    $("#group-recent").textContent=result.items.map(row=>`${row.created_at} · ${row.role} · ${row.origin_label||row.source_ref||"角色"}${row.actor_label?"｜"+row.actor_label:""}
+    $("#group-recent").textContent=result.items.map(row=>`${row.created_at} · ${labelOf(row.role,MESSAGE_ROLE_LABELS)} · ${row.origin_label||row.source_ref||"角色"}${row.actor_label?"｜"+row.actor_label:""}
 ${row.content}`).join(String.fromCharCode(10)+String.fromCharCode(10))||"暂无已完成消息。失败或中断的输入不会冒充已完成剧情。";
     openScrim($("#groupRecentScrim"));
   } catch(error) { showToast(error.message,"error"); }

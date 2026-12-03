@@ -6,7 +6,7 @@ import { $, esc } from "../utils.js";
 
 const SCRIM_STACK = Object.freeze([
   "cropScrim", "alertScrim", "textScrim",
-  "usageTrendScrim", "usageSettingsScrim", "groupRecentScrim",
+  "usageTrendScrim", "groupRecentScrim",
   "exportScrim", "astrbotScrim", "scrim",
 ]);
 

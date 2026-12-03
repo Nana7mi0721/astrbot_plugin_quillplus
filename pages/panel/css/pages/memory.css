@@ -4,6 +4,7 @@
    padding-bottom（--sp-2）统一负责，留一份会让标题带比别的页高出一截。 */
 .seg-nav { margin-bottom: 0; }
 .seg-nav .segmented { width: 100%; max-width: 560px; }
+.session-status-field { flex: 0 0 180px; margin-bottom: 0; }
 
 .dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); }
 .dash-card {
@@ -47,7 +48,7 @@
 .prov-key { flex: none; width: 92px; color: var(--label-3); font-size: var(--fs-12); }
 .prov-val { flex: 1; min-width: 0; word-break: break-all; }
 
-/* 七段子导航在窄屏优先换行；高度随行数增长，避免整条控件被顶出内容区。 */
+/* 子导航在窄屏优先换行；高度随行数增长，避免整条控件被顶出内容区。 */
 @media (max-width: 760px) {
   .seg-nav .segmented {
     display: flex;
@@ -57,4 +58,5 @@
     flex-wrap: wrap;
   }
   .seg-nav .segmented > button { flex: 1 1 auto; min-height: var(--h-control); }
+  .session-status-field { flex: 1 1 100%; }
 }

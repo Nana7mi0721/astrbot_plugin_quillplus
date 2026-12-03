@@ -1,6 +1,7 @@
 /* utils.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 
 import { S } from "./state.js";
+import { ORIGIN_KIND_LABELS } from "./labels.js";
 
 export { $, $$, CAT_TONES, PLUGIN_NAME, b64ToBlob, catTone, compactNum, debounce, downloadBlob, downloadJSON, esc, fileToB64, fmtTime, formatSessionId, store, withBusy };
 
@@ -56,7 +57,7 @@ function catTone(name) {
   return CAT_TONES[Math.abs(h) % CAT_TONES.length];
 }
 
-/** 会话 ID 美化：aiocqhttp:GroupMessage:123::persona → 群 123 / persona。
+/** 会话 ID 美化：aiocqhttp:GroupMessage:123::persona → 群聊 123 / persona。
     persona 段命中已加载的角色卡 id 时显示卡名（M0 可读性联动，
     M1a-Fix 1.4）——S._personas 由角色卡页加载填充，未访问过该页时
     回退裸 id，不为此发额外请求。 */
@@ -68,9 +69,8 @@ function formatSessionId(sid) {
   if (parts.length >= 3) {
     const type = parts[parts.length - 2];
     const id = parts[parts.length - 1];
-    if (type === "GroupMessage") scope = `群 ${id}`;
-    else if (type === "PrivateMessage") scope = `私聊 ${id}`;
-    else scope = `${type} ${id}`;
+    const typeLabel = ORIGIN_KIND_LABELS[type];
+    scope = typeLabel ? `${typeLabel} ${id}` : `${type} ${id}`;
   }
   if (!persona) return scope;
   const card = (S._personas || []).find(p => p && p.id === persona);

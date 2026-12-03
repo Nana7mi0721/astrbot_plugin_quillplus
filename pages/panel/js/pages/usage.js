@@ -89,66 +89,7 @@ function render(data,f,key){
   $('#usage-origin').value=originSelected;enhanceSelects($('#usage-filters'));
   renderOverview();renderDetails();pager();
 }
-const SETTINGS_FIELDS=[['compression','enabled'],['compression','max_tokens'],['compression','provider_id'],['usage','display_currency'],['usage','usd_cny_rate']];
-let settingsEpoch=0,settingsBaseline=null,settingsBusy=false;
-const settingsElement=(group,key)=>document.getElementById(`u-${group}-${key.replaceAll('_','-')}`);
-const settingsValue=e=>e.type==='checkbox'?e.checked:e.type==='number'?Number(e.value):e.value;
-function settingsBusyState(busy){
-  settingsBusy=busy;
-  const disabled=busy||!settingsBaseline;
-  for(const [g,k] of SETTINGS_FIELDS)settingsElement(g,k).disabled=disabled;
-  $('#usage-settings-save').disabled=disabled;
-  $('#usage-settings').setAttribute('aria-busy',String(busy));
-  enhanceSelects($('#usage-settings'));
-}
-async function openUsageSettings(){
-  const epoch=++settingsEpoch,scrim=$('#usageSettingsScrim');
-  settingsBaseline=null;settingsBusyState(true);$('#usage-settings-status').textContent='正在读取最新设置…';
-  if(!scrim.classList.contains('is-open'))openScrim(scrim);
-  try{
-    const [providers,cfg]=await Promise.all([api('provider/list').catch(()=>null),api('config/all')]);
-    if(epoch!==settingsEpoch||!scrim.classList.contains('is-open'))return;
-    const providerSelect=settingsElement('compression','provider_id');
-    providerSelect.innerHTML='<option value="">（默认主模型）</option>'+((providers?.llm)||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.id)}${x.model?' — '+esc(x.model):''}</option>`).join('');
-    const baseline={};
-    for(const [g,k] of SETTINGS_FIELDS){
-      const e=settingsElement(g,k),v=cfg[g][k];
-      if(e.type==='checkbox')e.checked=v;
-      else{
-        e.value=v??'';
-        if(e.tagName==='SELECT'&&e.value===''&&v){const o=document.createElement('option');o.value=o.textContent=v;e.append(o);e.value=v;}
-      }
-      baseline[g+'.'+k]=settingsValue(e);
-    }
-    settingsBaseline=baseline;$('#usage-settings-status').textContent='';
-  }catch(error){if(epoch===settingsEpoch)$('#usage-settings-status').textContent='读取设置失败，请关闭后重试：'+error.message;}
-  finally{if(epoch===settingsEpoch)settingsBusyState(false);}
-}
-export function closeUsageSettings(){
-  settingsEpoch++;settingsBaseline=null;settingsBusyState(false);
-  closeScrim($('#usageSettingsScrim'));
-}
 export function closeUsageTrend(){closeScrim($('#usageTrendScrim'));}
-$('#usage-settings-save').addEventListener('click',async()=>{
-  if(settingsBusy||!settingsBaseline)return;
-  if(SETTINGS_FIELDS.some(([g,k])=>!settingsElement(g,k).reportValidity()))return;
-  const epoch=settingsEpoch;
-  // R6：以本次打开时的配置为基线，只写用户实际改动；旧表单不能整组回写。
-  const updates=SETTINGS_FIELDS.map(([group,key])=>({group,key,value:settingsValue(settingsElement(group,key))})).filter(x=>x.value!==settingsBaseline[x.group+'.'+x.key]);
-  if(!updates.length){closeUsageSettings();showToast('没有需要保存的修改','success');return;}
-  settingsBusyState(true);
-  try{
-    const latest=await api('config/all');
-    if(epoch!==settingsEpoch)return;
-    if(updates.some(x=>latest[x.group][x.key]!==settingsBaseline[x.group+'.'+x.key])){
-      $('#usage-settings-status').textContent='这些设置已在其他页面更新。请关闭并重新打开设置，核对后再保存。';return;
-    }
-    await apiPost('config/save_batch',{updates});
-    if(epoch===settingsEpoch){closeUsageSettings();showToast('设置已保存','success');}
-    await loadUsage();
-  }catch(error){if(epoch===settingsEpoch)$('#usage-settings-status').textContent='保存失败：'+error.message;}
-  finally{if(epoch===settingsEpoch)settingsBusyState(false);}
-});
 export function loadUsage(reset=true){
   if(reset)offset=0;
   const f=filters(),key=new URLSearchParams(f).toString(),params=key+`&limit=${LIMIT}&offset=${offset}`;
@@ -174,7 +115,7 @@ export function loadUsage(reset=true){
   })().finally(()=>{flight=null;activeParams='';$('#usage-results').setAttribute('aria-busy','false');pager();});
   return flight;
 }
-export function disposeUsage(){disposeChart();disposeChart=()=>{};closeUsageSettings();closeUsageTrend();}
+export function disposeUsage(){disposeChart();disposeChart=()=>{};closeUsageTrend();}
 export function usagePage(direction){const n=offset+direction*LIMIT;if(n<0||n>=total)return;offset=n;return loadUsage(false);}
 export function clearUsage(){sandboxConfirm('清空全部会话的用量台账？此操作不能通过剧情读档恢复。',async()=>{try{await apiPost('usage/clear',{confirm:'CLEAR_USAGE'});expanded.clear();await loadUsage();showToast('用量台账已清空','success');}catch(e){showToast(e.message);}},true,'CLEAR_USAGE');}
 // 本页委托一次；局部渲染和返回页面不会累积监听器。
@@ -192,11 +133,8 @@ $('#pane-usage').addEventListener('change',e=>{
 $('#pane-usage').addEventListener('click',e=>{
   const button=e.target.closest('button');if(!button)return;
   const action=button.dataset.action;
-  if(action==='usage-settings-open'){openUsageSettings();return;}
-  if(action==='usage-settings-close'){closeUsageSettings();return;}
   if(action==='usage-trend-open'){openScrim($('#usageTrendScrim'));return;}
   if(action==='usage-trend-close'){closeUsageTrend();return;}
-  if(action==='usage-clear'){closeUsageSettings();}
   if(button.dataset.usageRank!==undefined){const sel=dimension==='group'?FILTERS.scope_id:FILTERS[dimension];$(sel).value=button.dataset.usageRank;showAll=false;loadUsage();}
   else if(button.dataset.usageRemove){$(FILTERS[button.dataset.usageRemove]).value='';loadUsage();}
   else if(button.dataset.usageAll){showAll=!showAll;renderVisuals();}

@@ -1077,6 +1077,24 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 .row-desc.mt-2 { margin-top: var(--sp-2); }
 .hint.t-danger { color: var(--red-text); }
 .hint.mt-3 { margin-top: var(--sp-3); }
+.advanced-field { max-width: 780px; margin-top: var(--sp-2); }
+.advanced-field > summary {
+  width: fit-content;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--label-3);
+  font-size: var(--fs-12);
+  list-style: none;
+}
+.advanced-field > summary::-webkit-details-marker { display: none; }
+.advanced-field > summary::before { content: "›"; font-size: 14px; line-height: 1; transition: transform var(--dur-micro) var(--ease-standard); }
+.advanced-field[open] > summary::before { transform: rotate(90deg); }
+.advanced-field > summary:hover { color: var(--label-2); }
+.advanced-field[open] > summary { margin-bottom: var(--sp-2); color: var(--label-2); }
+.advanced-field > .field { width: 100%; }
 .check.cursor-default { cursor: default; }
 .check input.mt-1 { margin-top: var(--sp-1); }
 .field.w-150 { width: 150px; }

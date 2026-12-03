@@ -5,6 +5,9 @@
    trace/detail 端点留给按 id 的精确查询（E2E / 外部工具 / 模拟锚点）。 */
 import { api, apiPost, getBridge } from "../api.js";
 import { $, esc, fmtTime, withBusy } from "../utils.js";
+import {
+  CACHE_CAPABILITY_LABELS, CACHE_LAYOUT_LABELS, CACHE_SEGMENT_CHANGE_LABELS, labelOf,
+} from "../labels.js";
 
 export {
   loadTracePage, onTraceSessionChange, refreshTrace, toggleTraceTurn,
@@ -80,9 +83,12 @@ async function loadTracePage() {
 async function _loadSimPersonas() {
   const sel = $("#simPersona");
   if (!sel || sel.options.length > 1) return;
+  const emptyLabel = "不选角色卡（不加载世界书、素材和文档）";
+  // index.html 的静态占位先同步换成中文，避免资料拉取较慢或失败时英文回闪。
+  if (sel.options.length === 1) sel.options[0].textContent = emptyLabel;
   try {
     const personas = await api("/persona/list");
-    sel.innerHTML = '<option value="">不选角色卡（各系统按 disabled）</option>' +
+    sel.innerHTML = `<option value="">${emptyLabel}</option>` +
       (personas || []).map(p =>
         `<option value="${esc(p.id || "")}">${esc(p.name || p.id || "?")}</option>`).join("");
   } catch (_) { /* 静默降级 */ }
@@ -223,8 +229,15 @@ function _orderAndTokens(t) {
   const cache = t.cache_diagnostics;
   if (cache) {
     const capability = cache.temporary_capability || {};
-    parts.push(`<div class="fs-12"><span class="t3">缓存布局：</span>${esc(cache.mode || "legacy")} · 临时通道 ${esc(capability.reason || "disabled")}</div>`);
-    parts.push(`<div class="fs-12">${(cache.segments || []).map(s => `${esc(s.name)} ${s.chars} 字符 (${esc(s.change)})`).join(" · ")}</div>`);
+    const layout = labelOf(cache.mode || "legacy", CACHE_LAYOUT_LABELS);
+    const capabilityReason = labelOf(capability.reason || "disabled", CACHE_CAPABILITY_LABELS);
+    parts.push(`<div class="fs-12"><span class="t3">缓存布局：</span>${esc(layout)} · 临时上下文 ${esc(capabilityReason)}</div>`);
+    parts.push(`<div class="fs-12">${(cache.segments || []).map(s => {
+      const change = s.change
+        ? labelOf(s.change, CACHE_SEGMENT_CHANGE_LABELS)
+        : "—";
+      return `${esc(s.name)} ${s.chars} 字符 (${esc(change)})`;
+    }).join(" · ")}</div>`);
     parts.push(`<div class="fs-12 t3">${esc(cache.note || "")}</div>`);
     if (cache.legacy_scrub) parts.push('<div class="fs-12 t3">旧提醒清理延期：历史保存与压缩边界尚未验收。</div>');
   }

@@ -119,6 +119,33 @@
   border-radius: 50%;
 }
 
+/* V3 底层提示词槽位：默认收起，避免和普通角色设定混在一起；
+   展开后仍沿用原有表单控件与字段 ID。 */
+.persona-advanced-prompts {
+  margin-top: var(--sp-3);
+  overflow: hidden;
+  border: .5px solid var(--separator);
+  border-radius: var(--r-md);
+  background: var(--fill-quaternary);
+}
+.persona-advanced-prompts > summary {
+  padding: 10px var(--sp-3);
+  color: var(--label-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+.persona-advanced-prompts[open] > summary { border-bottom: .5px solid var(--separator); }
+.persona-advanced-prompts > .persona-advanced-intro {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-3) 0;
+}
+.persona-advanced-prompts > .form-group {
+  margin: 0;
+  padding: var(--sp-3);
+}
+.persona-advanced-prompts > .form-group + .form-group { padding-top: 0; }
+
 /* ── 由 AstrBot 人格导入（弹窗） ───────────────────────────────────
    人格列表沿用面板的分组列表观感：0.5px 分隔线 + 选中态用强调色底。
    整行由 <button> 承载（键盘可达），故需清掉按钮默认样式。

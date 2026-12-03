@@ -115,7 +115,8 @@ function updateWRStats(data) {
 function renderWRGrid() {
   const grid = $("#wrGrid");
   if (!wrState.entries.length) {
-    grid.innerHTML = renderEmptyState("book", "还没有素材条目", "点击上方「新建条目」创建第一条写作素材");
+    grid.innerHTML = renderEmptyState("book", "还没有素材条目", "点击上方「新建条目」创建第一条写作素材",
+      '<button type="button" class="btn btn--filled" data-action="wr-new">新建素材</button>');
     return;
   }
   grid.innerHTML = wrState.entries.map(e => {
@@ -331,7 +332,7 @@ async function openWRModal(entryId) {
       </div>
     </div>
     <div class="form-group">
-      <label>关键词（命中后注入）</label>
+      <div class="cfg-field-label">关键词（命中后注入）</div>
       <div id="wrTagHost"></div>
     </div>
     <div class="form-group">
@@ -346,7 +347,7 @@ async function openWRModal(entryId) {
   $("#modalBody #wrCat").value = data.category || "";
   openModal();
   autoSizeModalTextareas($("#modalBody"));
-  setTimeout(() => { S._wrTagInput = createTagInput("wrTagHost", data.keywords || []); }, 40);
+  setTimeout(() => { S._wrTagInput = createTagInput("wrTagHost", data.keywords || [], "输入后回车添加关键词"); }, 40);
 }
 
 async function saveWREntry() {

@@ -42,7 +42,6 @@
 .scrim.is-closing .modal { transform: translateY(-8px) scale(.99); opacity: 0; transition-duration: var(--dur-exit); }
 .modal--sm { max-width: var(--w-modal-sm); }
 #groupRecentScrim .modal { width: min(var(--w-modal-md), 100%); max-width: var(--w-modal-md); }
-#usageSettingsScrim .modal { width: min(var(--w-modal), 100%); max-width: var(--w-modal); }
 #usageTrendScrim .modal { width: min(var(--w-modal-lg), 100%); max-width: var(--w-modal-lg); }
 /* 内容少的弹窗（如「由人格导入」）：贴合内容高度，别在底部留一大片空白。
    macOS sheet 语义就是「窗口包住内容」，固定高度只适合内容会撑满的表单。 */

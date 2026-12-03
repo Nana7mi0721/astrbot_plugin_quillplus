@@ -1,11 +1,9 @@
 /* U1 内容区：复用系统控件与主题令牌；图形尺寸是工程布局，不是控件尺度。 */
 #pane-usage { --usage-series-output: var(--green); }
 /* 页头、页副标题不单独覆盖：与其余页面共用 .page-head h2（26/22/−.02em）与 .page-sub（label-3）。 */
-#pane-usage .usage-caption,
-#usageSettingsScrim .usage-caption { display: block; font-size: var(--fs-11); line-height: 14px; margin-top: var(--sp-1); overflow-wrap: anywhere; color: var(--label-2); }
+#pane-usage .usage-caption { display: block; font-size: var(--fs-11); line-height: 14px; margin-top: var(--sp-1); overflow-wrap: anywhere; color: var(--label-2); }
 /* 长说明走正文档 13/16；11px 只留给图例、轴标签这类元信息。 */
-#pane-usage .usage-note,
-#usageSettingsScrim .usage-note { font-size: var(--fs-13); line-height: 16px; color: var(--label-2); }
+#pane-usage .usage-note { font-size: var(--fs-13); line-height: 16px; color: var(--label-2); }
 #pane-usage #usage-snapshot { margin: var(--sp-2) 0 var(--sp-3); }
 /* 结果区按 section 排布：相邻块之间必须有 16px 间距，卡片不再贴在一起。 */
 #pane-usage #usage-results > * + * { margin-top: var(--sp-4); }
@@ -72,13 +70,7 @@
 #pane-usage .usage-detail-item { min-width: 0; }
 #pane-usage .usage-detail dt { font-size: var(--fs-11); line-height: 14px; color: var(--label-3); }
 #pane-usage .usage-detail dd { margin: 2px 0 0; font-size: var(--fs-13); line-height: 16px; overflow-wrap: anywhere; }
-#pane-usage [aria-busy="true"],
-#usageSettingsScrim [aria-busy="true"] { opacity: .65; }
-/* 设置弹窗已改为 body 级 scrim，表单宽度约束改挂新容器。 */
-#usageSettingsScrim #usage-settings .field,
-#usageSettingsScrim #usage-settings .sel-wrap { max-width: 100%; }
-#usageSettingsScrim #usage-settings .cfg-row-title { display: block; }
-#usageSettingsScrim #usage-settings .row-desc { display: block; margin-top: 2px; }
+#pane-usage [aria-busy="true"] { opacity: .65; }
 @media (max-width: 1200px) {
   #pane-usage .usage-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -71,6 +71,11 @@
   background: var(--accent-tint);
 }
 .cfg-nav .search { flex: none; background: var(--fill-quaternary); }
+.cfg-advanced-toggle { flex: none; align-self: center; }
+.cfg-advanced-toggle[aria-pressed="true"] {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
 /* 分区导航行不再单独关闭 .toolbar 的渐变淡出：它现在是标题带的最后一行，
    和其它页面的工具栏一样用同一条 12px 渐隐收尾，全站吸顶带的底边处理
    保持一致（不再需要靠 0.5px 发丝线去硬切）。 */

@@ -14,6 +14,7 @@ function createTagInput(containerId, initial, placeholder) {
   const input = document.createElement("input");
   input.type = "text";
   input.placeholder = placeholder || "输入后回车或逗号添加";
+  input.setAttribute("aria-label", placeholder || "输入后回车或逗号添加标签");
   const tags = [...(initial || [])];
 
   function emit() { host.dispatchEvent(new CustomEvent("tagschange", { detail: [...tags] })); }

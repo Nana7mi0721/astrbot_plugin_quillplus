@@ -1,6 +1,6 @@
 import { loadTasks, cancelTask, inspectScope } from "./pages/tasks.js";
 import { loadGroups, editGroup, previewGroup, saveGroup, archiveGroup, showGroupRecent, closeGroupRecent, linkGroupActors } from "./pages/groups.js";
-import { loadUsage, usagePage, clearUsage, closeUsageSettings, closeUsageTrend } from "./pages/usage.js";
+import { loadUsage, usagePage, clearUsage, closeUsageTrend } from "./pages/usage.js";
 /* app.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "./state.js";
 import { backupExport, backupRestore } from "./components/backup.js";
@@ -9,8 +9,9 @@ import { closeCropDialog, handleAvatarFile, recropAvatar } from "./components/cr
 import { closeAlert, copyText, dismissBanner } from "./components/feedback.js";
 import { initListKeys } from "./components/listkeys.js";
 import { SCRIM_STACK, closeModal } from "./components/modal.js";
+import { dismissQuickStart, initQuickStart } from "./components/onboarding.js";
 import { closeSelMenus, enhanceSelects } from "./components/select.js";
-import { discardChanges, filterConfig, initConfigNavObserver, loadGlobalSettings, loadHealth, markDirty, probeDecisionModel, saveAllChanges, scrollToSection, setStreamModeAll, switchTab, syncSidebarBadges } from "./pages/config.js";
+import { discardChanges, filterConfig, initConfigNavObserver, loadGlobalSettings, loadHealth, markDirty, probeDecisionModel, saveAllChanges, scrollToSection, setStreamModeAll, switchTab, syncSidebarBadges, toggleConfigAdvanced } from "./pages/config.js";
 import { archiveMemory, changeMemoryPage, createKnowledgePage, deleteEvalCase, deleteMemory, exportChatLogs, exportMemories, importMemories, loadChatLogs, loadEvalCases, loadEvalSnapshots, loadKnowledgePages, loadMemoryBrowser, onMemorySessionChange, pruneMemories, refreshKnowledgePage, restoreMemory, runEval, saveEvalCase, saveKnowledgePinned, summarizeMemory, showMemoryDetail, showMemorySource, switchMemorySub, testMemoryVectorSearch, toggleMemoryPin } from "./pages/memory.js";
 import { closeAstrbotImportModal, closeExportModal, closeImportTextModal, deletePersona, filterCheckboxes, filterWBEntries, importFromAstrbot, importPersona, importPersonaFromText, loadPersonas, onRagGroupToggle, openAstrbotImportModal, openExportModal, openImportTextModal, openPersonaModal, renderPersonaPage, runExport, savePersona, selectAstrbotPersona, setAllExportBooks, switchPersonaView, syncExtList, syncRagGroup, toggleExtBig, toggleExtGroup } from "./pages/persona.js";
 import { reindexRAG, deleteRAGDocument, deleteRAGGroup, loadRAG, loadRAGModelInfo, moveRAGDocument, newRAGGroup, processRAGFiles, renameRAGGroup, setRAGKbEnabled, testRAGSearch, toggleRAGBig, toggleRAGGroup } from "./pages/rag.js";
@@ -28,7 +29,6 @@ const SCRIM_CLOSERS = {
   cropScrim: closeCropDialog,
   alertScrim: closeAlert,
   usageTrendScrim: closeUsageTrend,
-  usageSettingsScrim: closeUsageSettings,
   groupRecentScrim: closeGroupRecent,
   exportScrim: closeExportModal,
   astrbotScrim: closeAstrbotImportModal,
@@ -37,7 +37,7 @@ const SCRIM_CLOSERS = {
 };
 
 const ACTIONS = {
-  "tasks-refresh": () => loadTasks(),
+  "tasks-refresh": () => loadTasks(true),
   "groups-refresh": () => loadGroups(),
   "group-new": () => editGroup(),
   "group-edit": el => editGroup(el.dataset.id),
@@ -55,11 +55,15 @@ const ACTIONS = {
   "usage-refresh": () => loadUsage(),
   "usage-prev": () => usagePage(-1),
   "usage-next": () => usagePage(1),
-  "usage-settings-close": () => closeUsageSettings(),
-  "usage-settings-scrim": (el, e) => { if (e.target === el) closeUsageSettings(); },
+  "usage-settings-open": () => { switchTab("config"); scrollToSection("sec-usage-cache"); },
   "usage-trend-close": () => closeUsageTrend(),
   "usage-trend-scrim": (el, e) => { if (e.target === el) closeUsageTrend(); },
-  "usage-clear": () => { closeUsageSettings(); clearUsage(); },
+  "usage-clear": () => clearUsage(),
+  "config-advanced-toggle": () => toggleConfigAdvanced(),
+  "quick-start-dismiss": () => dismissQuickStart(),
+  "quick-start-persona": () => switchTab("persona"),
+  "quick-start-worldbook": () => { switchTab("wb"); openWBCreateModal(); },
+  "quick-start-copy": () => copyText("/quill"),
   // 通用
   "tab": (el) => switchTab(el.dataset.tab),
   "to-top": () => $("#content")?.scrollTo({ top: 0, behavior: "smooth" }),
@@ -307,6 +311,9 @@ function bindEvents() {
     if (t.id === "wrCat" && t.tagName === "SELECT") { wrState.page = 1; loadWR(); return; }
     if (t.id === "wbOnlyConst") { setWBOnlyConst(t.checked); return; }
     if (t.id === "memSession") { onMemorySessionChange(); return; }
+    if (t.id === "memPageSession") { const manual = $("#memPageSessionManual"); if (manual) manual.value = ""; return; }
+    if (t.id === "logSession") { const manual = $("#logSessionManual"); if (manual) manual.value = ""; return; }
+    if (t.id === "scope-umo") { const manual = $("#scope-umo-manual"); if (manual) manual.value = ""; return; }
     if (t.id === "memStatus") { S._memPage = 1; loadMemoryBrowser(); return; }
     if (t.id === "traceSession") { onTraceSessionChange(); return; }
     // 文档知识库页的「兼容 AstrBot 知识库」开关：单独落盘一个配置键
@@ -336,6 +343,9 @@ function bindEvents() {
       return;
     }
     if (t.id === "memFilter") { debouncedMemLoad(); return; }
+    if (t.id === "memPageSessionManual") { const select = $("#memPageSession"); if (select) select.value = ""; return; }
+    if (t.id === "logSessionManual") { const select = $("#logSession"); if (select) select.value = ""; return; }
+    if (t.id === "scope-umo-manual") { const select = $("#scope-umo"); if (select) select.value = ""; return; }
     if (t.id === "configSearchInput") { filterConfig(t.value); return; }
     if (t.id === "c-wb-sens") {
       const v = $("#c-wb-sens-val");
@@ -447,6 +457,8 @@ function bindEvents() {
       if (e.key === "Enter" && t.matches("[data-wb-filter]")) { e.preventDefault(); return; }
       if (e.key === "Enter" && t.id === "ragQuery") { e.preventDefault(); testRAGSearch($("[data-action='rag-search']")); return; }
       if (e.key === "Enter" && t.id === "logSession") { e.preventDefault(); loadChatLogs($("[data-action='log-load']")); return; }
+      if (e.key === "Enter" && t.id === "logSessionManual") { e.preventDefault(); loadChatLogs($("[data-action='log-load']")); return; }
+      if (e.key === "Enter" && t.id === "memPageSessionManual") { e.preventDefault(); loadKnowledgePages(); return; }
       if (e.key === "Enter" && t.id === "vecQuery") { e.preventDefault(); testMemoryVectorSearch($("[data-action='vec-search']")); return; }
       return;
     }
@@ -595,6 +607,7 @@ async function quillInit() {
 
   // 版本徽章与健康度（顺带首屏拿到版本号）
   loadHealth();
+  initQuickStart();
 
   // 深链接：#tab=memory&sub=logs
   try {

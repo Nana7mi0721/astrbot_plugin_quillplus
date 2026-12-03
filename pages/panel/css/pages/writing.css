@@ -1,4 +1,18 @@
 /* ── 15. 写作素材库 ─────────────────────────────────────────────────── */
+.quick-start { margin-bottom: var(--sp-4); }
+.quick-start-steps { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.quick-start-steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--r-sm);
+  background: var(--fill-quaternary);
+}
+.quick-start-steps li > div { flex: 1; min-width: 0; }
+.quick-start-steps strong { display: block; font-size: var(--fs-13); }
+.quick-start-steps span { display: block; margin-top: 2px; color: var(--label-3); font-size: var(--fs-12); }
+.quick-start-steps li > .btn { flex: none; }
 .wr-grid {
   display: grid;
   /* 列宽下限固定 330px：calcPerPage() 用同一个常量反推列数，
@@ -114,3 +128,7 @@
 }
 .wr-card:hover .wr-actions,
 .wr-card:focus-within .wr-actions { opacity: 1; }
+
+@media (max-width: 620px) {
+  .quick-start-steps li { align-items: flex-start; flex-direction: column; }
+}

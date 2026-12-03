@@ -1,10 +1,12 @@
 /* pages/memory.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "../state.js";
 import { api, apiPost } from "../api.js";
-import { sandboxConfirm, showErrorDetail, showToast } from "../components/feedback.js";
+import { sandboxConfirm, showErrorDetail, showToast, showToastWithAction } from "../components/feedback.js";
 import { openModal } from "../components/modal.js";
+import { fillMemorySessionSelect, fetchMemorySessionRows, readSelectOrManual } from "../components/sessioncatalog.js";
 import { updateBadge, switchTab } from "../pages/config.js";
 import { getRAGConfig, providerRows } from "../pages/rag.js";
+import { KNOWLEDGE_STATUS_LABELS, MEMORY_STATUS_LABELS, MESSAGE_ROLE_LABELS, labelOf } from "../labels.js";
 import { $, $$, downloadBlob, downloadJSON, esc, fmtTime, formatSessionId, withBusy } from "../utils.js";
 
 export { MEM_PER_PAGE, archiveMemory, changeMemoryPage, createKnowledgePage, deleteEvalCase, deleteMemory, exportChatLogs, exportMemories, importMemories, loadChatLogs, loadEvalCases, loadEvalSnapshots, loadKnowledgePages, loadMemoryBrowser, loadMemoryOverview, loadMemorySessions, onMemorySessionChange, pruneMemories, refreshKnowledgePage, restoreMemory, runEval, saveEvalCase, saveKnowledgePinned, summarizeMemory, showMemoryDetail, showMemorySource, switchMemorySub, testMemoryVectorSearch, toggleMemoryPin, updateMemPager };
@@ -17,18 +19,31 @@ let _evalEpoch = 0;
 let _snapEpoch = 0;
 let _memEpoch = 0;
 let _memModalEpoch = 0;
+const MEM_SUB_TITLES = {
+  overview: "· 统计、提供商与备份",
+  browser: "· 检索、筛选与总结",
+  pages: "· 角色长期设定",
+  logs: "· 原始对话回看",
+  diagnostics: "· 检索评估与向量排查",
+};
+const EVAL_ROUTE_LABELS = Object.freeze({ doc: "文档", memory: "记忆", worldbook: "世界书" });
 
 function switchMemorySub(sub) {
+  // 旧深链接与书签继续可用：评估/向量并入「检索诊断」，导入导出并入「概览与备份」。
+  sub = ({ eval: "diagnostics", vector: "diagnostics", io: "overview" })[sub] || sub;
   $$("[data-memsub]").forEach(b => {
     const on = b.dataset.memsub === sub;
     b.classList.toggle("is-selected", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
   });
   $$(".mem-sub").forEach(p => p.classList.toggle("is-active", p.id === "mem-" + sub));
+  const subTitle = $("#memSub");
+  if (subTitle) subTitle.textContent = MEM_SUB_TITLES[sub] || "";
+  if (["browser", "pages", "logs", "diagnostics"].includes(sub)) loadMemorySessions();
   if (sub === "overview") loadMemoryOverview();
-  if (sub === "browser") { S._memPage = 1; loadMemorySessions(); loadMemoryBrowser(); }
+  if (sub === "browser") { S._memPage = 1; loadMemoryBrowser(); }
   if (sub === "pages") loadKnowledgePages();
-  if (sub === "eval") { loadEvalCases(); loadEvalSnapshots(); }
+  if (sub === "diagnostics") { loadEvalCases(); loadEvalSnapshots(); }
 }
 
 async function loadMemoryOverview() {
@@ -62,22 +77,16 @@ async function loadMemoryOverview() {
 }
 
 async function loadMemorySessions() {
-  const sel = $("#memSession");
-  if (!sel) return;
   try {
-    const resp = await api("/memory/sessions");
-    const data = resp.data || resp;
-    const sessions = data.sessions || [];
-    sel.innerHTML = '<option value="">全部会话</option>' +
-      sessions.map(s => `<option value="${esc(s.session_id)}">${esc(s.session_id)}（${s.mem_count} 条）</option>`).join("");
-    // L9：对话日志那两个输入框此前是纯自由文本，用户只能靠记忆手打 Session ID。
-    // 会话列表本来就在这次响应里，顺手填进 datalist 做候选（不额外发请求）。
-    const dl = $("#logSessionList");
-    if (dl) {
-      dl.innerHTML = sessions
-        .map(s => `<option value="${esc(s.session_id)}"></option>`).join("");
-    }
-  } catch (_) { /* 保留「全部会话」 */ }
+    const sessions = await fetchMemorySessionRows();
+    _fillSessionCatalog(sessions);
+  } catch (_) { /* 保留已有选项与占位项 */ }
+}
+
+function _fillSessionCatalog(sessions) {
+  fillMemorySessionSelect($("#memSession"), sessions, { allLabel: "全部会话" });
+  fillMemorySessionSelect($("#memPageSession"), sessions, { placeholder: "选择角色会话…" });
+  fillMemorySessionSelect($("#logSession"), sessions, { placeholder: "选择要查看的会话…" });
 }
 
 async function loadMemoryBrowser() {
@@ -104,7 +113,13 @@ async function loadMemoryBrowser() {
     S._memPage = data.page || S._memPage;
 
     if (!mems.length) {
-      tbody.innerHTML = '<tr><td colspan="4" class="t3 tc">暂无记忆</td></tr>';
+      const hint = sessionId
+        ? "该会话还没有可浏览的记忆，可先发起增量总结。"
+        : "还没有动态记忆；先在左侧选择会话，或直接到对话日志确认记录情况。";
+      const cta = sessionId
+        ? '<button type="button" class="btn btn--sm btn--filled mt-2" data-action="mem-summarize">立即生成记忆</button>'
+        : "";
+      tbody.innerHTML = `<tr><td colspan="4" class="t3 tc">${hint}${cta ? `<div>${cta}</div>` : ""}</td></tr>`;
       updateMemPager(0, total);
       return;
     }
@@ -121,15 +136,15 @@ async function loadMemoryBrowser() {
             <span class="badge badge--green" title="被大模型召回引用的次数">引用 ${m.useful_count || 0} 次</span>
             <span class="badge ${scoreTone}" title="当前价值分">价值分 ${(m.useful_score || 0).toFixed(1)}</span>
             ${m.is_active ? '<span class="badge">主动记忆</span>' : ""}
-            ${isCore ? '<span class="badge badge--yellow" title="核心记忆：无条件注入 prompt，不参与 Top-K 竞争">核心锚定</span>' : ""}
-            ${m.status && m.status !== "active" ? `<span class="badge badge--orange">${esc(m.status)}</span>` : ""}
+            ${isCore ? '<span class="badge badge--yellow" title="核心记忆：每轮对话都会固定带入，不参与相关度排序竞争">核心记忆</span>' : ""}
+            ${m.status && m.status !== "active" ? `<span class="badge badge--orange">${esc(labelOf(m.status, MEMORY_STATUS_LABELS))}</span>` : ""}
             ${m.near_duplicate_of ? `<span class="badge badge--red" title="近重复候选 ${esc(m.near_duplicate_of)}：仅标记，未自动合并">近重复</span>` : ""}
           </div>
         </td>
         <td class="fs-12 t3">${esc(fmtTime(m.timestamp))}</td>
         <td class="cell-actions">
           <button type="button" class="btn btn--sm ${isCore ? "btn--tinted" : "btn--gray"}" data-action="mem-pin" data-id="${m.id}" data-core="${isCore ? "1" : "0"}"
-            title="${isCore ? "取消核心锚定" : "设为核心锚定（无条件注入）"}">${isCore ? "取消钉住" : "钉住"}</button>
+            title="${isCore ? "取消核心记忆" : "设为核心记忆（每轮对话固定带入）"}">${isCore ? "取消核心" : "设为核心"}</button>
           <button type="button" class="btn btn--sm btn--gray" data-action="mem-detail" data-id="${m.id}">详情</button>
           <button type="button" class="btn btn--sm btn--gray" data-action="mem-source" data-id="${m.id}">来源日志</button>
           ${!isCore && m.status !== "archived" ? `<button type="button" class="btn btn--sm btn--gray" data-action="mem-archive" data-id="${m.id}">归档</button>` : ""}
@@ -156,7 +171,7 @@ async function showMemorySource(id) {
     const logs = data.logs || [];
     $("#modalTitle").textContent = `记忆来源日志 #${id}`;
     $("#modalBody").innerHTML = logs.length
-      ? logs.map(l => `<div class="form-group"><label>${esc(l.role)} · ${esc(l.timestamp || "")}</label><textarea class="field field--wide" rows="3" readonly>${esc(l.content || "")}</textarea></div>`).join("")
+      ? logs.map(l => `<div class="form-group"><div class="row-desc mb-2">${esc(labelOf(l.role, MESSAGE_ROLE_LABELS))} · ${esc(l.timestamp || "")}</div><textarea class="field field--wide" rows="3" readonly aria-label="来源日志内容">${esc(l.content || "")}</textarea></div>`).join("")
       : '<div class="fs-13 t3">该记忆没有可追溯的日志区间。</div>';
     $("#modalSaveBtn").hidden = true;
     openModal();
@@ -181,7 +196,7 @@ async function archiveMemory(id) {
 async function restoreMemory(id) {
   try {
     await apiPost("/memory/status", { id, status: "active" });
-    showToast("已恢复为 active", "success");
+    showToast("已恢复为生效中", "success");
     loadMemoryBrowser();
   } catch (e) { showToast(e.message); }
 }
@@ -222,15 +237,15 @@ async function showMemoryDetail(id) {
     if (!m || resp.status === "error") { showToast(resp.message || "获取详情失败"); return; }
     $("#modalTitle").textContent = `记忆详情 #${m.id}`;
     $("#modalBody").innerHTML = `
-      <div class="form-group"><label>会话</label><input class="field field--wide" readonly value="${esc(formatSessionId(m.session_id))}"></div>
-      <div class="form-group"><label>摘要</label><textarea class="field field--wide" rows="3" readonly>${esc(m.summary || "")}</textarea></div>
-      <div class="form-group"><label>完整内容</label><textarea class="field field--wide" rows="10" readonly>${esc(m.chat_summary || "（无）")}</textarea></div>
-      <div class="form-group"><label>创建时间</label><input class="field field--wide" readonly value="${esc(fmtTime(m.timestamp))}"></div>
+      <div class="form-group"><label for="memDetailSession">会话</label><input class="field field--wide" id="memDetailSession" readonly value="${esc(formatSessionId(m.session_id))}"></div>
+      <div class="form-group"><label for="memDetailSummary">摘要</label><textarea class="field field--wide" id="memDetailSummary" rows="3" readonly>${esc(m.summary || "")}</textarea></div>
+      <div class="form-group"><label for="memDetailContent">完整内容</label><textarea class="field field--wide" id="memDetailContent" rows="10" readonly>${esc(m.chat_summary || "（无）")}</textarea></div>
+      <div class="form-group"><label for="memDetailCreated">创建时间</label><input class="field field--wide" id="memDetailCreated" readonly value="${esc(fmtTime(m.timestamp))}"></div>
       <div class="stat-grid">
         <div class="stat-cell"><div class="stat-cell-value">${m.strength || 10}</div><div class="stat-cell-label">强度</div></div>
         <div class="stat-cell"><div class="stat-cell-value">${m.useful_count || 0}</div><div class="stat-cell-label">引用次数</div></div>
         <div class="stat-cell"><div class="stat-cell-value">${(m.useful_score || 0).toFixed(1)}</div><div class="stat-cell-label">价值分</div></div>
-        <div class="stat-cell"><div class="stat-cell-value">${m.is_core ? "是" : "否"}</div><div class="stat-cell-label">核心锚定</div></div>
+        <div class="stat-cell"><div class="stat-cell-value">${m.is_core ? "是" : "否"}</div><div class="stat-cell-label">核心记忆</div></div>
       </div>`;
     $("#modalSaveBtn").hidden = true;
     openModal();
@@ -260,7 +275,7 @@ async function toggleMemoryPin(id, isCore) {
   const next = !isCore;
   try {
     await apiPost("/memory/pin", { memory_id: id, is_core: next });
-    showToast(next ? "已设为核心锚定，将无条件注入 prompt" : "已取消核心锚定", "success");
+    showToast(next ? "已设为核心记忆，将每轮固定带入" : "已取消核心记忆", "success");
     loadMemoryBrowser();
   } catch (e) { showToast("设置失败：" + e.message); }
 }
@@ -292,8 +307,8 @@ async function summarizeMemory() {
   if (!session) { showToast("请先选择一个会话", "warning"); return; }
   try {
     const task = await apiPost("memory/summarize_task", { session_id:session });
-    showToast(task.reused ? "正在查看已有总结任务" : "总结任务已创建", "info");
-    switchTab("tasks");
+    showToastWithAction(task.reused ? "已有总结任务正在处理" : "总结任务已创建", "info",
+      "查看进度", () => switchTab("tasks"));
   } catch (error) { showToast(error.message); }
 }
 
@@ -308,17 +323,17 @@ async function importMemories(input) {
       if (!data || typeof data !== "object") throw new Error("JSON 格式无效");
       if (!Array.isArray(data.memories)) throw new Error("JSON 缺少 memories 数组");
       const res = await apiPost("/memory/import_task", data);
-      showToast("导入任务已创建：" + res.task_id.slice(0,8), "info");
-      switchTab("tasks");
+      showToastWithAction("导入任务已创建：" + res.task_id.slice(0,8), "info",
+        "查看进度", () => switchTab("tasks"));
     } catch (e) { showErrorDetail("导入失败", e.message); }
     finally { input.value = ""; }
   });
 }
 
 async function loadChatLogs(btn) {
-  const sid = ($("#logSession")?.value || "").trim();
+  const sid = readSelectOrManual($("#logSession"), $("#logSessionManual"));
   const tbody = $("#logTbody");
-  if (!sid) { showToast("请输入 Session ID", "warning"); return; }
+  if (!sid) { showToast("请选择会话", "warning"); return; }
   await withBusy(btn, "", async () => {
     tbody.innerHTML = '<tr><td colspan="3" class="t3 tc">加载中…</td></tr>';
     try {
@@ -329,7 +344,7 @@ async function loadChatLogs(btn) {
         return;
       }
       tbody.innerHTML = logs.map(l => `<tr>
-        <td>${l.role === "user" ? '<span class="badge">用户</span>' : '<span class="badge badge--accent">AI</span>'}</td>
+        <td><span class="badge ${l.role === "assistant" ? "badge--accent" : ""}">${esc(labelOf(l.role, MESSAGE_ROLE_LABELS))}</span></td>
         <td class="cell-pre">${esc(String(l.content || "").slice(0, 500))}${String(l.content || "").length > 500 ? "…" : ""}</td>
         <td class="fs-12 t3">${esc(l.timestamp || "")}</td>
       </tr>`).join("");
@@ -341,8 +356,8 @@ async function loadChatLogs(btn) {
 }
 
 async function exportChatLogs(fmt, btn) {
-  const sid = ($("#logSession")?.value || "").trim();
-  if (!sid) { showToast("请输入 Session ID", "warning"); return; }
+  const sid = readSelectOrManual($("#logSession"), $("#logSessionManual"));
+  if (!sid) { showToast("请选择会话", "warning"); return; }
   await withBusy(btn, "导出中…", async () => {
     try {
       const data = await api(`/chatlog/export?session_id=${encodeURIComponent(sid)}&format=${fmt}`);
@@ -363,14 +378,17 @@ async function testMemoryVectorSearch(btn) {
   await withBusy(btn, "检索中…", async () => {
     try {
       const data = await apiPost("/memory/vector_search", { query: q, top_k: 5 });
-      if (raw) { raw.hidden = false; raw.textContent = JSON.stringify(data, null, 2); }
+      if (raw) {
+        raw.textContent = JSON.stringify(data, null, 2);
+        raw.closest("details")?.removeAttribute("hidden");
+      }
       const items = data.results || [];
       host.innerHTML = items.length
         ? items.map((r, i) => `<div class="result-card">
             <div class="result-head">
               <span class="result-rank">${i + 1}</span>
               <span class="result-source">${esc(String(r.summary || "").slice(0, 70))}</span>
-              <span class="result-score">score ${Number(r.score || 0).toFixed(4)}</span>
+              <span class="result-score" title="向量相似度，越高越接近">相似度 ${Number(r.score || 0).toFixed(4)}</span>
             </div>
           </div>`).join("")
         : '<div class="fs-13 t3">没有结果</div>';
@@ -382,10 +400,11 @@ async function testMemoryVectorSearch(btn) {
 
 async function loadKnowledgePages() {
   const epoch = ++_kpEpoch;
-  const sid = ($("#memPageSession")?.value || $("#memSession")?.value || "").trim();
+  const sid = readSelectOrManual($("#memPageSession"), $("#memPageSessionManual")) ||
+    ($("#memSession")?.value || "").trim();
   const host = $("#memPagesBody");
   if (!host) return;
-  if (!sid) { host.innerHTML = '<div class="fs-13 t3">输入会话后加载知识页。</div>'; return; }
+  if (!sid) { host.innerHTML = '<div class="fs-13 t3">选择会话后加载知识页。</div>'; return; }
   host.innerHTML = '<div class="fs-13 t3">加载中…</div>';
   try {
     const resp = await api(`/memory/pages?session_id=${encodeURIComponent(sid)}`);
@@ -400,26 +419,29 @@ async function loadKnowledgePages() {
       ).join("");
     }
     if (!pages.length) {
-      host.innerHTML = '<div class="fs-13 t3">该会话暂无知识页。可先保存固定设定，或从后台创建模板页。</div>';
+      host.innerHTML = '<div class="empty-state"><div class="empty-title">该会话暂无知识页</div><div class="empty-desc">可从上方模板创建固定角色知识，或先保存设定内容。</div><div class="empty-extra"><button type="button" class="btn btn--sm btn--gray" data-action="mem-pages-load">重新加载</button></div></div>';
       return;
     }
-    host.innerHTML = pages.map(p => `<div class="card kp-card mb-3" data-key="${esc(p.template_key)}" data-title="${esc(p.title)}">
+    host.innerHTML = pages.map((p, pageIndex) => {
+      const pinnedId = `kp-pinned-${pageIndex}`;
+      return `<div class="card kp-card mb-3" data-key="${esc(p.template_key)}" data-title="${esc(p.title)}">
       <div class="card-head">
         <h4>${esc(p.title || p.template_key)}</h4>
-        <span class="badge ${p.freshness_status === "fresh" ? "badge--green" : "badge--orange"}">${esc(p.freshness_status || "fresh")}</span>
+        <span class="badge ${p.freshness_status === "fresh" ? "badge--green" : "badge--orange"}" title="知识页内容的更新状态">${esc(labelOf(p.freshness_status || "fresh", KNOWLEDGE_STATUS_LABELS))}</span>
         <span class="grow"></span>
         <button type="button" class="btn btn--sm btn--gray" data-action="mem-page-refresh">刷新</button>
       </div>
       <div class="card-body"><div class="card-body-inner">
-        <div class="form-group"><label>固定设定（后台刷新不会覆盖）</label>
-          <textarea class="field field--wide" rows="4" data-kp-pinned>${esc(p.pinned_section || "")}</textarea>
+        <div class="form-group"><label for="${pinnedId}">固定设定（后台刷新不会覆盖）</label>
+          <textarea class="field field--wide" id="${pinnedId}" rows="4" data-kp-pinned>${esc(p.pinned_section || "")}</textarea>
         </div>
         <button type="button" class="btn btn--sm btn--gray" data-action="mem-page-save">保存固定设定</button>
-        <div class="form-group mt-3"><label>整理内容 v${Number(p.generation_version || 1)}</label>
+        <div class="form-group mt-3"><div class="row-desc mb-2">整理内容 v${Number(p.generation_version || 1)}</div>
           <pre class="cell-pre pre-wrap">${esc(p.generated_body || "（尚未生成）")}</pre>
         </div>
       </div></div>
-    </div>`).join("");
+    </div>`;
+    }).join("");
   } catch (e) {
     if (epoch !== _kpEpoch) return;
     host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`;
@@ -427,8 +449,9 @@ async function loadKnowledgePages() {
 }
 
 async function createKnowledgePage(btn) {
-  const sid = ($("#memPageSession")?.value || $("#memSession")?.value || "").trim();
-  if (!sid) { showToast("请先输入会话", "warning"); return; }
+  const sid = readSelectOrManual($("#memPageSession"), $("#memPageSessionManual")) ||
+    ($("#memSession")?.value || "").trim();
+  if (!sid) { showToast("请先选择会话", "warning"); return; }
   await withBusy(btn, "创建中…", async () => {
     try {
       const task = await apiPost("/memory/pages/refresh_task", {
@@ -438,15 +461,16 @@ async function createKnowledgePage(btn) {
         question: btn.dataset.question || "",
         force: true,
       });
-      showToast(task.reused ? "正在使用已有任务" : "知识页创建任务已提交", "info");
-      switchTab("tasks");
+      showToastWithAction(task.reused ? "已有知识页任务正在处理" : "知识页创建任务已提交", "info",
+        "查看进度", () => switchTab("tasks"));
     } catch (e) { showToast(e.message); }
   });
 }
 
 async function saveKnowledgePinned(btn) {
   const card = btn.closest(".kp-card");
-  const sid = ($("#memPageSession")?.value || $("#memSession")?.value || "").trim();
+  const sid = readSelectOrManual($("#memPageSession"), $("#memPageSessionManual")) ||
+    ($("#memSession")?.value || "").trim();
   if (!card || !sid) { showToast("请先选择会话", "warning"); return; }
   const pinned = card.querySelector("[data-kp-pinned]")?.value || "";
   await withBusy(btn, "保存中…", async () => {
@@ -465,7 +489,8 @@ async function saveKnowledgePinned(btn) {
 
 async function refreshKnowledgePage(btn) {
   const card = btn.closest(".kp-card");
-  const sid = ($("#memPageSession")?.value || $("#memSession")?.value || "").trim();
+  const sid = readSelectOrManual($("#memPageSession"), $("#memPageSessionManual")) ||
+    ($("#memSession")?.value || "").trim();
   if (!card || !sid) { showToast("请先选择会话", "warning"); return; }
   await withBusy(btn, "创建中…", async () => {
     try {
@@ -475,8 +500,8 @@ async function refreshKnowledgePage(btn) {
         title: card.dataset.title,
         force: false,
       });
-      showToast(task.reused ? "正在使用已有刷新任务" : "知识页刷新任务已创建", "info");
-      switchTab("tasks");
+      showToastWithAction(task.reused ? "已有刷新任务正在处理" : "知识页刷新任务已创建", "info",
+        "查看进度", () => switchTab("tasks"));
     } catch (e) { showToast(e.message); }
   });
 }
@@ -545,8 +570,8 @@ async function runEval(btn) {
       const task = await apiPost("/eval/run_task", {
         include_llm_rerank: !!$("#evalUseLLM")?.checked,
       });
-      showToast(task.reused ? "正在使用已有评估任务" : "评估任务已创建", "info");
-      switchTab("tasks");
+      showToastWithAction(task.reused ? "已有评估任务正在处理" : "评估任务已创建", "info",
+        "查看进度", () => switchTab("tasks"));
     } catch (e) { showToast(e.message); }
   });
 }
@@ -568,12 +593,12 @@ async function loadEvalSnapshots() {
       const m = s.metrics || {};
       const cfg = s.settings || {};
       const diffCases = s.diff && Array.isArray(s.diff.cases) ? s.diff.cases : [];
-      const line = ["doc", "memory", "worldbook"].map(route => {
+      const line = Object.entries(EVAL_ROUTE_LABELS).map(([route, routeLabel]) => {
         const item = m[route] || {};
-        return `${route}: ${item.hit_rate == null ? "—" : (item.hit_rate * 100).toFixed(0) + "%"} / MRR ${item.mrr == null ? "—" : Number(item.mrr).toFixed(3)}`;
+        return `${routeLabel}：命中 ${item.hit_rate == null ? "—" : (item.hit_rate * 100).toFixed(0) + "%"} / 排序质量 ${item.mrr == null ? "—" : Number(item.mrr).toFixed(3)}`;
       }).join(" · ");
       const diffText = diffCases.slice(0, 6).map(item => {
-        const routes = Object.keys(item.routes || {});
+        const routes = Object.keys(item.routes || {}).map(route => EVAL_ROUTE_LABELS[route] || route);
         return item.change === "new"
           ? `${item.case_id}（新增）`
           : item.change === "removed"
@@ -581,7 +606,7 @@ async function loadEvalSnapshots() {
           : `${item.case_id}（${routes.join("/") || "结果变化"}）`;
       }).join("；");
       return `<div class="result-card"><div class="result-head">
-        <span class="result-source">${esc(s.created_at || "")} · ${Number(s.case_count || 0)} 条 · top_k ${Number(cfg.top_k || 0)} / dense ${Number(cfg.dense_top_k || 0)}${cfg.allow_llm_fallback ? " · 含 LLM 重排" : ""}</span>
+        <span class="result-source" title="召回条数：先按关键词/向量粗排，再取前若干条；稠密召回是纯向量路径">${esc(s.created_at || "")} · ${Number(s.case_count || 0)} 条 · 召回 ${Number(cfg.top_k || 0)} 条 / 向量召回 ${Number(cfg.dense_top_k || 0)} 条${cfg.allow_llm_fallback ? " · 含模型重排" : ""}</span>
         <span class="result-score">${esc(line)}${diffCases.length ? ` · 变化 ${diffCases.length} 例` : ""}</span>
       </div>${diffText ? `<div class="fs-12 t3 mt-2">${esc(diffText)}</div>` : ""}</div>`;
     }).join("");

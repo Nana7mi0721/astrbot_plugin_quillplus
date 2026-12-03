@@ -1,7 +1,7 @@
 /* pages/rag.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "../state.js";
 import { api, apiPost } from "../api.js";
-import { sandboxConfirm, sandboxPrompt, showToast } from "../components/feedback.js";
+import { sandboxConfirm, sandboxPrompt, showErrorDetail, showToast } from "../components/feedback.js";
 import { renderEmptyState } from "../components/modal.js";
 import { enhanceSelects } from "../components/select.js";
 import { loadGlobalSettings, updateBadge } from "../pages/config.js";
@@ -158,8 +158,12 @@ function pluginBigHtml(docs, groups, index = null) {
     if (g && byGroup.has(g)) byGroup.get(g).push(d);
     else ungrouped.push(d); // 分组记录缺失（理论上有 prune 兜底）→ 按未分组展示
   });
-  const body = groups.map(g => docGroupHtml(g, byGroup.get(g) || []))
+  const groupBody = groups.map(g => docGroupHtml(g, byGroup.get(g) || []))
     .concat([ungroupedHtml(ungrouped)]).join("");
+  const emptyBody = docs.length ? "" : renderEmptyState("doc", "还没有文档",
+    "选择文件上传，处理完成后即可用于知识库检索和角色卡绑定",
+    '<button type="button" class="btn btn--filled" data-action="rag-pick">选择文件上传</button>');
+  const body = docs.length ? groupBody : emptyBody + (groups.length ? groupBody : "");
   const target = `<select id="ragUploadTarget" class="field w-150" aria-label="上传到分组" title="上传到分组">
       <option value="">未分组</option>
       ${groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("")}
@@ -421,6 +425,43 @@ async function loadRAGModelInfo() {
   } catch (_) { /* 模型信息不可用时不阻塞页面 */ }
 }
 
+const RAG_FAILURE_LIMIT = 6;
+const RAG_FAILURE_NAME_MAX = 100;
+const RAG_FAILURE_ERROR_MAX = 160;
+
+function tidyRAGText(value, max) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function sanitizeRAGError(error) {
+  const raw = error && typeof error === "object" && "message" in error ? error.message : error;
+  const text = String(raw || "未知错误")
+    .replace(/\bhttps?:\/\/[^\s"'<>，；,;]+/gi, "[链接已隐藏]")
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[已隐藏]")
+    .replace(/\b(sk-[A-Za-z0-9_-]{6,})\b/g, "[已隐藏]")
+    .replace(/\b(api[_-]?key|access[_-]?token|token|secret|password|authorization)\b(\s*[:=]\s*)[^\s,;，；]+/gi, "$1$2[已隐藏]")
+    .replace(/\b[A-Za-z]:\\(?:[^\\\s"'<>]+\\)*[^\\\s"'<>，；,;]*/g, "[路径已隐藏]")
+    .replace(/(^|[\s(（])\/(?:[^\s/]+\/)*[^\s,;，；)）\]】]*/g, "$1[路径已隐藏]")
+    .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g, "[邮箱已隐藏]");
+  return tidyRAGText(text, RAG_FAILURE_ERROR_MAX);
+}
+
+function formatRAGFailureReport(failures, total, ok) {
+  const shown = failures.slice(0, RAG_FAILURE_LIMIT);
+  const lines = shown.map((item, index) =>
+    `${index + 1}. ${tidyRAGText(item.name, RAG_FAILURE_NAME_MAX)}：${item.error}`);
+  if (failures.length > shown.length) {
+    lines.push(`……另有 ${failures.length - shown.length} 个失败文件未展开。`);
+  }
+  return [
+    `共处理 ${total} 个文件：${ok} 个成功，${failures.length} 个失败。`,
+    `失败文件与脱敏后的错误摘要（最多显示 ${RAG_FAILURE_LIMIT} 项）：`,
+    ...lines,
+    "请检查文件格式、大小和嵌入模型配置后，单独重试失败文件。完整诊断仍保留在控制台。",
+  ].join("\n");
+}
+
 async function processRAGFiles(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
@@ -432,6 +473,7 @@ async function processRAGFiles(fileList) {
   // 必须走 esc()，否则「<img onerror=...>」这类分组名会在上传状态栏执行。
   const whereHtml = group ? ` → 「${esc(group)}」` : "";
   let ok = 0, fail = 0, chunks = 0, groupFail = 0;
+  const failures = [];
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     status.textContent = `正在上传并向量化（${i + 1}/${files.length}）：${f.name}${where}`;
@@ -444,6 +486,7 @@ async function processRAGFiles(fileList) {
     } catch (e) {
       fail++;
       console.error("[Quill] 文档上传失败:", f.name, e);
+      failures.push({ name: f.name || "未命名文件", error: sanitizeRAGError(e) });
     }
   }
   if (fail === 0 && groupFail === 0) {
@@ -451,7 +494,8 @@ async function processRAGFiles(fileList) {
   } else if (fail === 0) {
     status.innerHTML = `<span class="t-warn">已上传 ${ok} 个文件，但有 ${groupFail} 个未能归入分组（分组可能已被删除），它们现在是「未分组」文档</span>`;
   } else {
-    status.innerHTML = `<span class="t-warn">完成：${ok} 成功，${fail} 失败（详见控制台）</span>`;
+    status.innerHTML = `<span class="t-warn">完成：${ok} 成功，${fail} 失败；失败明细已打开</span>`;
+    showErrorDetail("文档处理失败", formatRAGFailureReport(failures, files.length, ok));
   }
   loadRAG();
 }

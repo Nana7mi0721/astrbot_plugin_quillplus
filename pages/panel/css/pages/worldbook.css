@@ -74,3 +74,29 @@
   max-height: 88px;
   overflow: hidden;
 }
+
+/* 规则编排：把同组竞争、出现时机、递归和注入位置分段，避免十多个字段
+   平铺成一整块；说明只解释玩家能感知的行为，不暴露内部字段名。 */
+.wb-rules > summary {
+  color: var(--label-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+.wb-rule-intro { margin: var(--sp-2) 0 var(--sp-3); }
+.wb-rule-section + .wb-rule-section {
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: .5px solid var(--separator);
+}
+.wb-rule-section-title {
+  margin-bottom: var(--sp-2);
+  color: var(--label-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+.wb-rule-section .row-wrap { align-items: flex-start; }
+.wb-rule-section .form-group {
+  flex: 1 1 180px;
+  margin-bottom: 0;
+}
+.wb-rule-section .row-wrap + .hint { margin-top: var(--sp-2); }

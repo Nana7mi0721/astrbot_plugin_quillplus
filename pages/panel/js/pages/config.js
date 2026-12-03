@@ -6,6 +6,7 @@ import { disposeTrace } from "./trace.js";
 import { S } from "../state.js";
 import { api, apiPost } from "../api.js";
 import { sandboxConfirm, showToast } from "../components/feedback.js";
+import { initQuickStart } from "../components/onboarding.js";
 import { switchMemorySub } from "../pages/memory.js";
 import { loadPersonas } from "../pages/persona.js";
 import { loadRAG, loadRAGModelInfo } from "../pages/rag.js";
@@ -14,7 +15,7 @@ import { loadWB } from "../pages/worldbook.js";
 import { loadWR } from "../pages/writing.js";
 import { $, $$, compactNum, esc, withBusy } from "../utils.js";
 
-export { CFG_DEFAULTS, CFG_FIELDS, applySettings, cfgGet, clearDirty, discardChanges, fillProviderSelect, filterConfig, initConfigNavObserver, loadGlobalSettings, loadHealth, markCfgNav, markDirty, probeDecisionModel, saveAllChanges, scrollToSection, setStreamModeAll, switchTab, syncSidebarBadges, updateBadge, updateStreamStats };
+export { CFG_DEFAULTS, CFG_FIELDS, applySettings, cfgGet, clearDirty, discardChanges, fillProviderSelect, filterConfig, initConfigNavObserver, loadGlobalSettings, loadHealth, markCfgNav, markDirty, probeDecisionModel, saveAllChanges, scrollToSection, setStreamModeAll, switchTab, syncSidebarBadges, toggleConfigAdvanced, updateBadge, updateStreamStats };
 
 
 
@@ -173,7 +174,7 @@ function applySettings(providers, cfg) {
   fillProviderSelect($("#c-rag-emb"), providers.embedding, "（默认本地模型 bge-small）");
   fillProviderSelect($("#c-rag-rerank"), providers.rerank, "（不使用重排）");
   fillProviderSelect($("#c-rag-llm"), providers.llm, "（退化为文本截断）");
-  fillProviderSelect($("#c-sb-llm"), providers.llm, "（回退到 RAG 摘要 LLM）");
+  fillProviderSelect($("#c-sb-llm"), providers.llm, "（回退到 RAG 摘要模型）");
   fillProviderSelect($("#c-compression-provider-id"), providers.llm, "（默认主模型）");
 
   CFG_FIELDS.forEach(([group, key, sel, kind]) => {
@@ -457,29 +458,50 @@ async function loadHealth() {
   }
 }
 
-/** 配置页搜索：按文本匹配显示/隐藏字段行，并联动卡片与分区。 */
+let configAdvancedOpen = false;
+
+/** 高级参数默认收起；搜索时会临时展开命中的高级项。 */
+function toggleConfigAdvanced() {
+  configAdvancedOpen = !configAdvancedOpen;
+  const button = $("#pane-config [data-action='config-advanced-toggle']");
+  if (button) {
+    button.setAttribute("aria-pressed", String(configAdvancedOpen));
+    button.title = configAdvancedOpen ? "隐藏高级参数" : "显示高级参数";
+  }
+  filterConfig($("#configSearchInput")?.value || "");
+}
+
+/** 配置页搜索：按文本匹配显示/隐藏字段行，并联动卡片与分区。
+    搜索优先于高级参数折叠状态：命中的高级项临时可见；清空后恢复原状态。 */
 function filterConfig(query) {
   const q = (query || "").toLowerCase().trim();
   const rows = $$("#pane-config .cfg-row, #pane-config .cfg-field, #pane-config .health-row");
   const cards = $$("#pane-config .card");
   const sections = $$("#pane-config .cfg-section");
+  const advanced = $$("#pane-config [data-config-advanced]");
+
+  rows.forEach(r => { r.style.display = ""; r.hidden = false; });
+  cards.forEach(c => { c.style.display = ""; c.hidden = false; });
+  sections.forEach(s => { s.style.display = ""; s.hidden = false; });
 
   if (!q) {
-    rows.forEach(r => { r.style.display = ""; });
-    cards.forEach(c => { c.style.display = ""; });
-    sections.forEach(s => { s.style.display = ""; });
+    advanced.forEach(el => { el.hidden = !configAdvancedOpen; });
     return;
   }
-  rows.forEach(r => { r.style.display = (r.textContent || "").toLowerCase().includes(q) ? "" : "none"; });
+
+  // 搜索时先临时展开全部高级项，再由文本命中结果决定实际可见性。
+  advanced.forEach(el => { el.hidden = false; });
+  rows.forEach(r => { r.hidden = !(r.textContent || "").toLowerCase().includes(q); });
   cards.forEach(c => {
     const inner = $$(".cfg-row, .cfg-field, .health-row", c);
-    const anyVisible = inner.some(r => r.style.display !== "none");
     const title = c.querySelector("h3");
     const titleHit = title && title.textContent.toLowerCase().includes(q);
-    c.style.display = (anyVisible || titleHit) ? "" : "none";
+    if (titleHit) inner.forEach(r => { r.hidden = false; });
+    const anyVisible = inner.some(r => !r.hidden);
+    c.hidden = !(anyVisible || titleHit);
   });
   sections.forEach(s => {
-    s.style.display = $$(".card", s).some(c => c.style.display !== "none") ? "" : "none";
+    s.hidden = !$$(".card", s).some(c => !c.hidden);
   });
 }
 
@@ -517,12 +539,12 @@ function switchTab(tab) {
   S._lastCfgTab = tab;
   $("#content")?.scrollTo({ top: 0 });
 
-  if (tab === "wr") loadWR();
+  if (tab === "wr") { loadWR(); initQuickStart(); }
   else if (tab === "wb") loadWB();
   else if (tab === "persona") loadPersonas();
   else if (tab === "rag") { loadRAG(); loadRAGModelInfo(); }
   else if (tab === "memory") switchMemorySub("overview");
-  else if (tab === "tasks") loadTasks();
+  else if (tab === "tasks") loadTasks(true);
   else if (tab === "groups") loadGroups();
   else if (tab === "usage") loadUsage();
   else if (tab === "trace") loadTracePage();

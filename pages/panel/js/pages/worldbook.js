@@ -7,6 +7,7 @@ import { createTagInput } from "../components/taginput.js";
 import { updateBadge } from "../pages/config.js";
 import { reapplyWBEntryFilter, wbEntryHit } from "../pages/persona.js";
 import { $, $$, downloadJSON, esc, withBusy } from "../utils.js";
+import { MESSAGE_ROLE_LABELS } from "../labels.js";
 
 export { _wbFilterQuery, deleteWB, deleteWBEntry, exportWBSt, importWBSt, loadWB, onWBSearchInput, openWBCreateModal, openWBEntryModal, reloadSingleWB, reloadWB, renderWBEntry, renderWBInner, renderWBList, saveWBCreate, saveWBEntry, setWBOnlyConst, toggleWB, updateWBStats };
 
@@ -58,7 +59,8 @@ function updateWBStats(list) {
 function renderWBList(list, openName) {
   const el = $("#wbList");
   if (!list.length) {
-    el.innerHTML = renderEmptyState("worldbook", "还没有世界书", "点击上方「新建世界书」开始创建");
+    el.innerHTML = renderEmptyState("worldbook", "还没有世界书", "先创建一本世界书，再加入角色、地点与规则设定。",
+      '<button type="button" class="btn btn--filled" data-action="wb-new"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg>新建世界书</button>');
     S._wbOpenItem = null;
     return;
   }
@@ -349,11 +351,11 @@ function openWBEntryModal(wbName, entryId) {
       <input class="field field--wide" type="text" id="weId" value="${esc(entry?.id || "")}" ${isNew ? "" : "readonly"} placeholder="唯一标识">
     </div>
     <div class="form-group">
-      <label>触发关键词（主）</label>
+      <div class="cfg-field-label">触发关键词（主）</div>
       <div id="weTagHost"></div>
     </div>
     <div class="form-group">
-      <label>次关键词（可选，配合下方组合方式）</label>
+      <div class="cfg-field-label">次关键词（可选，配合下方组合方式）</div>
       <div id="weSecondTagHost"></div>
     </div>
     <div class="form-group">
@@ -374,69 +376,94 @@ function openWBEntryModal(wbName, entryId) {
       <label for="weCond">解锁条件（可选）</label>
       <input class="field field--wide" type="text" id="weCond" value="${esc(entry?.condition || "")}" placeholder="如：好感度>=70 或 剧情阶段 in 约会,婚礼（留空 = 无条件）">
     </div>
-    <details class="form-group" ${(r.sticky || r.cooldown || r.delay || r.group || r.preventRecursion || r.useRegex || r.injectPosition === 3) ? "open" : ""}>
-      <summary class="fs-12 t3">规则编排（可选：定时效应 / 互斥组 / 递归 / 正则 / 注入位置）</summary>
-      <div class="row-wrap">
-        <div class="form-group grow">
-          <label for="weGroup">互斥组</label>
-          <input class="field field--wide" type="text" id="weGroup" value="${esc(r.group)}" placeholder="同组只注入 group_max 条，留空 = 不分组">
-        </div>
-        <div class="form-group">
-          <label for="weGroupMax">组内上限</label>
-          <input class="field" type="number" min="1" max="999" id="weGroupMax" value="${r.groupMax}">
-        </div>
-        <div class="form-group">
-          <label for="weGroupWeight">组内权重</label>
-          <input class="field" type="number" min="0" max="9999" id="weGroupWeight" value="${r.groupWeight}">
-        </div>
-        <div class="form-group">
-          <label for="wePriority">优先级</label>
-          <input class="field" type="number" min="0" max="9999" id="wePriority" value="${r.priority}">
-        </div>
-      </div>
-      <div class="row-wrap">
-        <div class="form-group grow">
-          <label for="weSticky">粘性轮数</label>
-          <input class="field" type="number" min="0" max="999" id="weSticky" value="${r.sticky}">
-        </div>
-        <div class="form-group grow">
-          <label for="weCooldown">冷却轮数</label>
-          <input class="field" type="number" min="0" max="999" id="weCooldown" value="${r.cooldown}">
-        </div>
-        <div class="form-group grow">
-          <label for="weDelay">延迟轮数</label>
-          <input class="field" type="number" min="0" max="999" id="weDelay" value="${r.delay}">
-        </div>
-        <div class="form-group grow">
-          <label for="weScan">扫描最近消息条数</label>
-          <input class="field" type="number" min="0" max="999" id="weScan" value="${r.scanDepth}" placeholder="0 = 全文">
+    <details class="form-group wb-rules" ${(r.sticky || r.cooldown || r.delay || r.group || r.preventRecursion || r.useRegex || r.injectPosition === 3) ? "open" : ""}>
+      <summary class="fs-12">规则编排（可选：同组竞争、出现时机、递归与注入位置）</summary>
+      <p class="hint wb-rule-intro">控制条目何时出现、同组如何竞争，以及内容插到哪里；不确定时保持默认即可。</p>
+      <div class="wb-rule-section">
+        <div class="wb-rule-section-title">同组竞争</div>
+        <div class="row-wrap">
+          <div class="form-group grow">
+            <label for="weGroup">互斥组</label>
+            <input class="field field--wide" type="text" id="weGroup" value="${esc(r.group)}" placeholder="同一组条目共享本轮名额；留空 = 不分组">
+            <span class="hint">同一组的条目会竞争本轮注入名额；留空表示不分组。</span>
+          </div>
+          <div class="form-group">
+            <label for="weGroupMax">组内上限</label>
+            <input class="field" type="number" min="1" max="999" id="weGroupMax" value="${r.groupMax}">
+            <span class="hint">同组最多同时注入几条；超出时按匹配度、优先级和组内权重取前几条。</span>
+          </div>
+          <div class="form-group">
+            <label for="weGroupWeight">组内权重</label>
+            <input class="field" type="number" min="0" max="9999" id="weGroupWeight" value="${r.groupWeight}">
+            <span class="hint">匹配度与优先级相同时，数字越大越靠前；默认 100。</span>
+          </div>
+          <div class="form-group">
+            <label for="wePriority">优先级</label>
+            <input class="field" type="number" min="0" max="9999" id="wePriority" value="${r.priority}">
+            <span class="hint">数字越大越优先，影响同组取舍与最终排序；默认 100。</span>
+          </div>
         </div>
       </div>
-      <div class="row-wrap">
-        <label class="check"><input type="checkbox" id="weExcludeRecursion" ${r.excludeRecursion ? "checked" : ""}><span>不被其他条目递归触发</span></label>
-        <label class="check"><input type="checkbox" id="wePreventRecursion" ${r.preventRecursion ? "checked" : ""}><span>本条目不递归触发其他条目</span></label>
-        <label class="check"><input type="checkbox" id="weRegex" ${r.useRegex ? "checked" : ""}><span>关键词按安全正则匹配</span></label>
+      <div class="wb-rule-section">
+        <div class="wb-rule-section-title">出现时机</div>
+        <div class="row-wrap">
+          <div class="form-group grow">
+            <label for="weSticky">粘性轮数</label>
+            <input class="field" type="number" min="0" max="999" id="weSticky" value="${r.sticky}">
+            <span class="hint">触发后即使关键词消失，也会在后续 N 轮继续保留；0 = 只在本轮出现。</span>
+          </div>
+          <div class="form-group grow">
+            <label for="weCooldown">冷却轮数</label>
+            <input class="field" type="number" min="0" max="999" id="weCooldown" value="${r.cooldown}">
+            <span class="hint">触发退场后暂停 N 轮再允许命中；0 = 不冷却。</span>
+          </div>
+          <div class="form-group grow">
+            <label for="weDelay">延迟轮数</label>
+            <input class="field" type="number" min="0" max="999" id="weDelay" value="${r.delay}">
+            <span class="hint">对话开始后的前 N 轮内不触发，适合先铺垫剧情；0 = 立即生效。</span>
+          </div>
+          <div class="form-group grow">
+            <label for="weScan">扫描最近消息条数</label>
+            <input class="field" type="number" min="0" max="999" id="weScan" value="${r.scanDepth}" placeholder="0 = 默认近期上下文">
+            <span class="hint">在本轮输入和最近 N 条消息中查找关键词；0 = 沿用默认近期上下文。</span>
+          </div>
+        </div>
       </div>
-      <div class="row-wrap">
-        <div class="form-group">
-          <label for="weInjectPos">注入位置</label>
-          <select class="field" id="weInjectPos">
-            <option value="1" ${r.injectPosition === 1 ? "selected" : ""}>常驻位</option>
-            <option value="2" ${r.injectPosition === 2 ? "selected" : ""}>按需位</option>
-            <option value="3" ${r.injectPosition === 3 ? "selected" : ""}>深度位（按消息深度插入）</option>
-          </select>
+      <div class="wb-rule-section">
+        <div class="wb-rule-section-title">递归与匹配</div>
+        <div class="row-wrap">
+          <label class="check"><input type="checkbox" id="weExcludeRecursion" ${r.excludeRecursion ? "checked" : ""}><span>不被其他条目递归触发</span></label>
+          <label class="check"><input type="checkbox" id="wePreventRecursion" ${r.preventRecursion ? "checked" : ""}><span>本条目不递归触发其他条目</span></label>
+          <label class="check"><input type="checkbox" id="weRegex" ${r.useRegex ? "checked" : ""}><span>关键词按安全正则匹配</span></label>
         </div>
-        <div class="form-group">
-          <label for="weDepth">深度（倒数第几条）</label>
-          <input class="field" type="number" min="0" max="9999" id="weDepth" value="${r.depth}">
-        </div>
-        <div class="form-group">
-          <label for="weRole">深度注入角色</label>
-          <select class="field" id="weRole">
-            <option value="system" ${r.role === "system" ? "selected" : ""}>system</option>
-            <option value="user" ${r.role === "user" ? "selected" : ""}>user</option>
-            <option value="assistant" ${r.role === "assistant" ? "selected" : ""}>assistant</option>
-          </select>
+        <span class="hint">递归允许命中条目继续触发其他条目；正则匹配只改变关键词的解释方式。</span>
+      </div>
+      <div class="wb-rule-section">
+        <div class="wb-rule-section-title">注入位置</div>
+        <div class="row-wrap">
+          <div class="form-group">
+            <label for="weInjectPos">注入位置</label>
+            <select class="field" id="weInjectPos">
+              <option value="1" ${r.injectPosition === 1 ? "selected" : ""}>常驻位</option>
+              <option value="2" ${r.injectPosition === 2 ? "selected" : ""}>按需位</option>
+              <option value="3" ${r.injectPosition === 3 ? "selected" : ""}>深度位（按消息深度插入）</option>
+            </select>
+            <span class="hint">是否每轮固定带入由上方「常驻」开关决定；深度位会按下方深度与角色插入对话历史。</span>
+          </div>
+          <div class="form-group">
+            <label for="weDepth">深度（倒数第几条）</label>
+            <input class="field" type="number" min="0" max="9999" id="weDepth" value="${r.depth}">
+            <span class="hint">从最新消息往回数；0 = 插在历史末尾，数字越大越靠前。</span>
+          </div>
+          <div class="form-group">
+            <label for="weRole">深度注入角色</label>
+            <select class="field" id="weRole">
+              <option value="system" ${r.role === "system" ? "selected" : ""}>${MESSAGE_ROLE_LABELS.system}（system）</option>
+              <option value="user" ${r.role === "user" ? "selected" : ""}>${MESSAGE_ROLE_LABELS.user}（user）</option>
+              <option value="assistant" ${r.role === "assistant" ? "selected" : ""}>${MESSAGE_ROLE_LABELS.assistant}（assistant）</option>
+            </select>
+            <span class="hint">深度注入时，这条内容以系统、玩家或角色的身份出现在历史中。</span>
+          </div>
         </div>
       </div>
     </details>
@@ -447,8 +474,8 @@ function openWBEntryModal(wbName, entryId) {
   openModal();
   autoSizeModalTextareas($("#modalBody"));
   setTimeout(() => {
-    S._wbEntryTagInput = createTagInput("weTagHost", entry?.keys || []);
-    S._wbEntrySecondaryInput = createTagInput("weSecondTagHost", r.secondary || []);
+    S._wbEntryTagInput = createTagInput("weTagHost", entry?.keys || [], "输入后回车添加触发关键词");
+    S._wbEntrySecondaryInput = createTagInput("weSecondTagHost", r.secondary || [], "输入后回车添加次关键词");
     const keyModeSel = $("#weKeyMode");
     if (keyModeSel) keyModeSel.value = r.selectiveLogic;
   }, 40);

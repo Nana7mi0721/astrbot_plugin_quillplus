@@ -301,7 +301,7 @@ function renderRagExtBlock(plugins, groups, kbs, bound, selectHtml, hint, emptyT
 
   return `<div class="form-group">
     <div class="row between mb-2">
-      <label class="m-0">文档知识库</label>
+      <div class="cfg-field-label">文档知识库</div>
       ${selectHtml}
     </div>
     <label class="search w-full mb-2">
@@ -543,7 +543,7 @@ async function openPersonaModal(personaId) {
         <input class="field field--wide" type="text" id="pf-name" value="${esc(data.name || "")}" placeholder="必填，如：白芷">
       </div>
       <div class="form-group">
-        <label>头像</label>
+        <label for="pf-avatar-file">头像</label>
         <div class="avatar-zone" id="pf-avatar-zone" role="button" tabindex="0">
           <input type="file" id="pf-avatar-file" accept="image/*" hidden aria-label="选择头像图片">
           <div id="avatarPlaceholder">
@@ -582,15 +582,20 @@ async function openPersonaModal(personaId) {
         <label for="pf-first">开场白</label>
         <textarea class="field field--wide" id="pf-first" rows="4" placeholder="切换该角色后自动注入对话历史的第一条">${esc(cp.first_message || "")}</textarea>
       </div>
-      <div class="form-group">
-        <label for="pf-sysprompt">系统提示（受限系统层）</label>
-        <textarea class="field field--wide" id="pf-sysprompt" rows="5" placeholder="V3 卡的 system_prompt；可用 {{original}} 占位符嵌入宿主原文">${esc(data.system_prompt || "")}</textarea>
-        <span class="hint">独立于人格正文，位于受限系统层；不会覆盖或绕过宿主安全与格式契约。</span>
-      </div>
-      <div class="form-group">
-        <label for="pf-phi">历史后置指令（Post-History）</label>
-        <textarea class="field field--wide" id="pf-phi" rows="4" placeholder="V3 卡的 post_history_instructions；置于近期对话尾部、系统提醒之前的独立低权段">${esc(data.post_history_instructions || "")}</textarea>
-      </div>
+      <details class="persona-advanced-prompts">
+        <summary>V3 高级提示词槽位（一般无需修改）</summary>
+        <p class="hint persona-advanced-intro">这里兼容 V3 角色卡的底层提示词字段，普通角色卡请留空。人格、场景和对话范例已经足够描述角色；只有导入的 V3 卡明确使用这两个槽位时才需要填写。</p>
+        <div class="form-group">
+          <label for="pf-sysprompt">系统提示（V3 system_prompt）</label>
+          <textarea class="field field--wide" id="pf-sysprompt" rows="5" placeholder="可用 {{original}} 占位符嵌入宿主原文；普通角色卡留空即可">${esc(data.system_prompt || "")}</textarea>
+          <span class="hint">独立于人格正文，位于受限系统层；可用 {{original}} 引用宿主原文，不会覆盖安全与格式规则。</span>
+        </div>
+        <div class="form-group">
+          <label for="pf-phi">历史后置指令（V3 post_history_instructions）</label>
+          <textarea class="field field--wide" id="pf-phi" rows="4" placeholder="作为低权提醒放在近期对话末尾；普通角色卡留空即可">${esc(data.post_history_instructions || "")}</textarea>
+          <span class="hint">放在近期对话尾部、系统提醒之前；适合短句约束，不建议写长设定。</span>
+        </div>
+      </details>
     </div>
 
     <div class="ptab" id="ptab-ext" role="tabpanel" aria-labelledby="ptabbtn-ext">
@@ -659,7 +664,7 @@ function renderExtBlock(sys, title, ph, options, bound, selectHtml, hint, emptyT
     : `<div class="fs-13 t3">${esc(emptyText)}</div>`;
   return `<div class="form-group">
     <div class="row between mb-2">
-      <label class="m-0">${esc(title)}</label>
+      <div class="cfg-field-label">${esc(title)}</div>
       ${selectHtml}
     </div>
     <label class="search w-full mb-2">
@@ -1184,8 +1189,8 @@ function renderAstrbotPersonas() {
   // 摘要模型没配好就别让用户白点一次（后端也会拒，但提示在这里更早）
   if (!meta.provider_ready) {
     setAstrbotStatus(meta.provider_id
-      ? `摘要模型 ${meta.provider_id} 不可用：请到「配置 → RAG 与动态记忆」检查 LLM 提供商`
-      : "尚未配置用于生成摘要的模型：请到「配置 → RAG 与动态记忆」选择 LLM 提供商", "warn");
+      ? `摘要模型 ${meta.provider_id} 不可用：请到「配置 → RAG 与动态记忆」检查模型提供商`
+      : "尚未配置用于生成摘要的模型：请到「配置 → RAG 与动态记忆」选择模型提供商", "warn");
   } else {
     setAstrbotStatus("");
   }
