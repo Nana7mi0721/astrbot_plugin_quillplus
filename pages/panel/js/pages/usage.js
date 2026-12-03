@@ -31,16 +31,15 @@ function renderOverview(){
   $('#usage-overview').innerHTML=`<div class="usage-kpis">${kpi('可见调用',fmt(s.calls),`${fmt(s.turns)} 个用户轮 · ${fmt(s.non_user_calls)} 次非用户调用 · 用量覆盖 ${percent(s.usage_coverage)}（${s.known_usage_calls}/${s.calls}）`)}${kpi('已报告输入',compact(s.input_total),`输入用量 ${coverage(s.field_coverage.input_total,s.calls)} · 合计 ${fmt(s.input_total)} Token`)}${kpi('已报告输出',compact(s.output),`输出用量 ${coverage(s.field_coverage.output,s.calls)} · 合计 ${fmt(s.output)} Token`)}${kpi('费用按币种与来源',money||'—',`${fmt(s.unpriced_calls)} 次费用未知${s.unconverted_currencies?.length?' · 未换算：'+esc(s.unconverted_currencies.join('、')):''}`)}</div>`;
   $('#usage-snapshot').textContent=`${d.enabled?'正在记录':'记录已关闭，仍可查看历史'} · 已更新 ${new Date(snapshot.at).toLocaleTimeString()} · 当前快照：${Object.entries(snapshot.filters).map(([k,v])=>`${labels[k]||'天数'}=${v}`).join('，')}`;
   $('#usage-snapshot').textContent+=d.currency_view?.currency!=='original'?` · 换算展示 ${d.currency_view.currency}（手动汇率 1 USD=${d.currency_view.usd_cny_rate} CNY，原始金额保留）`:'';
-  const currencies=Object.keys(s.display_costs_by_source??s.costs_by_source??{});
-  const currencyHint=$('#usage-currency-hint');
-  if(currencyHint)currencyHint.textContent=currencies.length?`台账中实际出现的费用币种：${currencies.join('、')}。这里只改变换算展示，原始金额与来源保留。`:'台账暂时没有金额记录。';
   const compression=d.context_compression;
-  if(compression){
-    const relevant=compression.recent.filter(r=>!snapshot.filters.scope_id||r.scope_hash===snapshot.filters.scope_id).sort((a,b)=>b.updated_at-a.updated_at)[0];
-    $('#usage-context-status').textContent=`自动压缩${compression.enabled?'已开启':'已关闭'} · 文本估算上限 ${fmt(compression.limit)} Token，85% 触发。`+(relevant?` 最近观测：${fmt(relevant.estimated_tokens)} Token（逻辑会话 ${relevant.scope_hash}）。`:' 尚无本轮上下文观测。');
+  const contextStatus=$('#usage-context-status');
+  if(compression&&contextStatus){
+    const recent=Array.isArray(compression.recent)?compression.recent:[];
+    const relevant=recent.filter(r=>!snapshot.filters.scope_id||r.scope_hash===snapshot.filters.scope_id).sort((a,b)=>b.updated_at-a.updated_at)[0];
+    contextStatus.textContent=`自动压缩${compression.enabled?'已开启':'已关闭'} · 文本估算上限 ${fmt(compression.limit)} Token，85% 触发。`+(relevant?` 最近观测：${fmt(relevant.estimated_tokens)} Token（逻辑会话 ${relevant.scope_hash}）。`:' 尚无本轮上下文观测。');
     if(relevant){
       const checkpoint={none:'尚无检查点',prepared:'摘要已准备，等待后续匹配请求',projected:'摘要已应用于请求视图',native_persisted:'摘要已写入独立会话历史，无需再次投影',source_mismatch:'历史前缀已变化，本次未套用旧检查点'};
-      $('#usage-context-status').textContent+=` ${checkpoint[relevant.checkpoint_state]||''}。`+(relevant.checkpoint_warning==='checkpoint_unreadable'?' 不可读检查点指针已隔离，原文文件保留；可重新压缩。':'');
+      contextStatus.textContent+=` ${checkpoint[relevant.checkpoint_state]||''}。`+(relevant.checkpoint_warning==='checkpoint_unreadable'?' 不可读检查点指针已隔离，原文文件保留；可重新压缩。':'');
     }
   }
   const meter=(name,rate)=>`<div><h3>${name} <span>${percent(rate)}</span></h3><div class="usage-meter" role="img" aria-label="${name} ${percent(rate)}">${rate==null?'<span>—</span>':`<i style="width:${Math.max(0,Math.min(100,rate*100))}%"></i>`}</div></div>`;
