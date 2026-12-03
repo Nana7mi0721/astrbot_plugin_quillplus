@@ -133,7 +133,6 @@ $('#pane-usage').addEventListener('click',e=>{
   const button=e.target.closest('button');if(!button)return;
   const action=button.dataset.action;
   if(action==='usage-trend-open'){openScrim($('#usageTrendScrim'));return;}
-  if(action==='usage-trend-close'){closeUsageTrend();return;}
   if(button.dataset.usageRank!==undefined){const sel=dimension==='group'?FILTERS.scope_id:FILTERS[dimension];$(sel).value=button.dataset.usageRank;showAll=false;loadUsage();}
   else if(button.dataset.usageRemove){$(FILTERS[button.dataset.usageRemove]).value='';loadUsage();}
   else if(button.dataset.usageAll){showAll=!showAll;renderVisuals();}

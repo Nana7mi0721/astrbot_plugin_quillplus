@@ -316,17 +316,26 @@ async function importMemories(input) {
   const file = input.files && input.files[0];
   if (!file) return;
   const btn = input.closest(".file-btn");
-  await withBusy(btn, "导入中…", async () => {
-    try {
-      const text = await file.text();
-      const data = JSON.parse(text);
-      if (!data || typeof data !== "object") throw new Error("JSON 格式无效");
-      if (!Array.isArray(data.memories)) throw new Error("JSON 缺少 memories 数组");
-      const res = await apiPost("/memory/import_task", data);
-      showToastWithAction("导入任务已创建：" + res.task_id.slice(0,8), "info",
-        "查看进度", () => switchTab("tasks"));
-    } catch (e) { showErrorDetail("导入失败", e.message); }
-    finally { input.value = ""; }
+  let data;
+  try {
+    const text = await file.text();
+    data = JSON.parse(text);
+    if (!data || typeof data !== "object") throw new Error("JSON 格式无效");
+    if (!Array.isArray(data.memories)) throw new Error("JSON 缺少 memories 数组");
+  } catch (e) {
+    input.value = "";
+    showErrorDetail("导入失败", e.message);
+    return;
+  }
+  input.value = "";
+  sandboxConfirm(`确认从「${file.name}」导入 ${data.memories.length} 条记忆并合并到当前记忆库？`, async () => {
+    await withBusy(btn, "导入中…", async () => {
+      try {
+        const res = await apiPost("/memory/import_task", data);
+        showToastWithAction("导入任务已创建：" + res.task_id.slice(0,8), "info",
+          "查看进度", () => switchTab("tasks"));
+      } catch (e) { showErrorDetail("导入失败", e.message); }
+    });
   });
 }
 

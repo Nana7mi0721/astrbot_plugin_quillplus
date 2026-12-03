@@ -102,7 +102,7 @@ function _sessionLabel(s) {
 function _renderEmpty(enabled) {
   $("#traceList").innerHTML = enabled
     ? '<div class="t3 tc p-5">暂无追踪记录——发起一轮对话后点「刷新」。</div>'
-    : '<div class="note">注入追踪已关闭（配置 → 系统与安全 → 调试与维护 → 启用注入追踪）。当前零采集零记录，开启后下一轮对话开始记录。</div>';
+    : '<div class="note">注入追踪已关闭（配置 → 系统与安全 → 调试与维护 → 启用注入追踪）。当前零采集零记录，开启后下一轮对话开始记录。<div class="mt-2"><button type="button" class="btn btn--filled btn--sm" data-action="trace-config-open">前往配置开启</button></div></div>';
 }
 
 async function _loadTurns() {

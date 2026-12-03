@@ -203,6 +203,15 @@ const ACTIONS = {
   "trace-lint": (el) => runLint(el),
   "trace-live": (el) => toggleTraceLive(el),
   "trace-copy-preview": (el) => copyPreviewText(el),
+  "trace-config-open": () => {
+    switchTab("config");
+    const search = $("#configSearchInput");
+    if (search) search.value = "";
+    const toggle = $("#pane-config [data-action='config-advanced-toggle']");
+    if (toggle?.getAttribute("aria-pressed") !== "true") toggleConfigAdvanced();
+    else filterConfig("");
+    setTimeout(() => scrollToSection("sec-system"), 0);
+  },
 
   // 配置
   "config-save": (el) => saveAllChanges(el),

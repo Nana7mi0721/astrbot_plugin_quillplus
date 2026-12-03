@@ -1090,7 +1090,7 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
   list-style: none;
 }
 .advanced-field > summary::-webkit-details-marker { display: none; }
-.advanced-field > summary::before { content: "›"; font-size: 14px; line-height: 1; transition: transform var(--dur-micro) var(--ease-standard); }
+.advanced-field > summary::before { content: "›"; font-size: var(--fs-15); line-height: 1; transition: transform var(--dur-micro) var(--ease-standard); }
 .advanced-field[open] > summary::before { transform: rotate(90deg); }
 .advanced-field > summary:hover { color: var(--label-2); }
 .advanced-field[open] > summary { margin-bottom: var(--sp-2); color: var(--label-2); }
