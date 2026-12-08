@@ -162,7 +162,7 @@
       </div>
     </nav>
     <div class="sidebar-foot">
-      世界书 · 素材库 · 角色卡<br>文档 RAG · 动态记忆
+      世界书 · 素材库 · 角色卡<br>文档知识库 · 动态记忆
     </div>
   </aside>
 
@@ -206,7 +206,9 @@
                 <button type="button" class="btn btn--filled" data-action="wr-new">
                   <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg>新建条目
                 </button>
-                <button type="button" class="btn btn--gray" data-action="wr-lint">素材体检</button>
+                <button type="button" class="btn btn--gray" data-action="wr-lint" title="检查关键词冲突与控制指令">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-shield"/></svg>素材体检
+                </button>
                 <button type="button" class="btn btn--gray" data-action="wr-presets">
                   <svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkle"/></svg>风格预设
                 </button>
@@ -299,8 +301,8 @@
                 <svg class="icon icon--sm" aria-hidden="true"><use href="#i-upload"/></svg>导入
                 <input type="file" accept=".json" data-file="wb-import" aria-label="导入世界书 JSON">
               </label>
-              <button type="button" class="btn btn--gray" data-action="wb-export-st">
-                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-download"/></svg>导出 ST
+              <button type="button" class="btn btn--gray" data-action="wb-export-st" title="导出世界书为通用 JSON（兼容 SillyTavern）">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-download"/></svg>导出
               </button>
               <button type="button" class="btn btn--gray" data-action="wb-reload">
                 <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>刷新
@@ -351,8 +353,8 @@
               <button type="button" class="btn btn--filled" data-action="persona-new">
                 <svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg>新建角色卡
               </button>
-              <label class="btn btn--gray file-btn">
-                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-upload"/></svg>导入 V2/V3
+              <label class="btn btn--gray file-btn" title="支持 PNG / JSON / CHARX（CCv2 / CCv3 角色卡）">
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-upload"/></svg>导入角色卡
                 <input type="file" accept=".png,.apng,.jpg,.jpeg,.webp,.json,.charx" data-file="persona-import" aria-label="导入角色卡">
               </label>
               <button type="button" class="btn btn--gray" data-action="persona-import-text">文本导入</button>
@@ -411,25 +413,26 @@
             <div class="card-body"><div class="card-body-inner">
               <div class="stat-grid">
                 <div class="stat-cell"><div class="stat-cell-value" id="ragStatDocs">—</div><div class="stat-cell-label">文档数</div></div>
-                <div class="stat-cell"><div class="stat-cell-value" id="ragStatChunks">—</div><div class="stat-cell-label">总分块</div></div>
+                <div class="stat-cell"><div class="stat-cell-value" id="ragStatChunks">—</div><div class="stat-cell-label">总片段</div></div>
                 <div class="stat-cell"><div class="stat-cell-value" id="ragStatVectors">—</div><div class="stat-cell-label">向量数</div></div>
                 <div class="stat-cell"><div class="stat-cell-value" id="ragStatGroups">—</div><div class="stat-cell-label">分组</div></div>
-                <div class="stat-cell"><div class="stat-cell-value" id="ragStatKbs">—</div><div class="stat-cell-label">内置知识库</div></div>
+                <div class="stat-cell"><div class="stat-cell-value" id="ragStatKbs">—</div><div class="stat-cell-label">内置库</div></div>
               </div>
-              <div class="note mt-4">
-                分块大小、重叠与注入条数等策略，请前往「配置 → RAG 与动态记忆」调整。
+              <div class="row-wrap between mt-4">
+                <span class="fs-12 t3">切分大小、重叠与注入条数可在配置页调整</span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="rag-config-open">检索策略设置</button>
               </div>
             </div></div>
           </div>
         </div>
 
         <div class="card mb-4">
-          <div class="card-head"><h3>知识库</h3><span class="card-head-sub">插件文档库可新建分组归类文档；点开可见每篇文档，随时改分组</span></div>
+          <div class="card-head"><h3>知识库</h3><span class="card-head-sub">按分组管理文档，展开可调整归属</span></div>
           <div class="card-body"><div class="card-body-inner">
             <div class="cfg-row">
               <div class="cfg-row-text">
-                <div class="cfg-row-title">兼容 AstrBot 知识库</div>
-                <div class="cfg-row-desc">打开后额外显示 AstrBot 面板「知识库」页里已配置的库。库与文档在此为只读，管理入口在 AstrBot 面板。</div>
+                <div class="cfg-row-title">接入 AstrBot 知识库</div>
+                <div class="cfg-row-desc">显示 AstrBot 面板中已创建的知识库（只读）。</div>
               </div>
               <div class="cfg-row-control">
                 <label class="switch"><input type="checkbox" id="ragKbToggle"><span class="switch-track"></span></label>
@@ -440,7 +443,17 @@
         </div>
 
         <div class="card mb-4">
-          <div class="card-head"><h3>添加文档</h3><span class="card-head-sub">支持 .txt / .md / .pdf；上传到哪个分组在「知识库」卡片里选</span></div>
+          <div class="card-head">
+            <h3>上传文档</h3>
+            <span class="card-head-sub">支持 .txt / .md / .pdf</span>
+            <span class="grow"></span>
+            <label class="row-wrap fs-12 t2 nowrap" for="ragUploadTarget">
+              <span>目标分组</span>
+              <select id="ragUploadTarget" class="field w-150" aria-label="上传目标分组">
+                <option value="">未分组</option>
+              </select>
+            </label>
+          </div>
           <div class="card-body"><div class="card-body-inner">
             <div class="dropzone" id="ragDrop" role="button" tabindex="0" aria-label="上传文档">
               <svg class="icon icon--xl" aria-hidden="true"><use href="#i-upload"/></svg>
@@ -470,10 +483,6 @@
             </div>
             <div id="ragResults" class="mt-4"></div>
           </div></div>
-        </div>
-
-        <div class="page-foot">
-          界面字体：使用各系统自带字体（macOS 的 SF Pro / 苹方、Windows 的微软雅黑 / Segoe UI、Linux 的 Noto Sans SC），不加载外部字体资源。
         </div>
       </div>
     </section>
@@ -516,7 +525,7 @@
             </div>
             <div class="dash-card" data-tone="indigo">
               <div class="dash-value" id="dashIndex">—</div>
-              <div class="dash-label">向量索引 <span class="t3">NumPy</span></div>
+              <div class="dash-label">向量索引</div>
               <div class="dash-track"><div class="dash-fill" id="dashBarIndex"></div></div>
             </div>
             <div class="dash-card" data-tone="orange">
@@ -583,8 +592,8 @@
                 </div>
               </div>
               <details class="advanced-field">
-                <summary>高级：按原始会话 ID 精确查找</summary>
-                <input class="field" type="search" id="memFilter" placeholder="选定上方会话时此项禁用" aria-label="按原始会话 ID 精确查找">
+                <summary>高级：按原始会话 ID 精确查找 <span class="badge badge--off" id="memFilterLock" hidden>已按上方会话筛选</span></summary>
+                <input class="field" type="search" id="memFilter" placeholder="清空上方会话选择后可用" aria-label="按原始会话 ID 精确查找">
               </details>
               <div class="table-wrap">
                 <table class="data">
@@ -607,7 +616,7 @@
           <div class="card">
             <div class="card-head">
               <h3>角色知识页</h3>
-              <span class="card-head-sub">前台只读；刷新走后台任务与用量台账</span>
+              <span class="card-head-sub">自动或手动整理角色档案，刷新在后台执行</span>
               <span class="grow"></span>
               <button type="button" class="btn btn--sm btn--filled" data-action="mem-pages-load">加载</button>
             </div>
@@ -619,7 +628,7 @@
                 </select>
                 <details class="advanced-field mt-2">
                   <summary>高级：手动输入原始会话 ID</summary>
-                  <input class="field field--wide" type="text" id="memPageSessionManual" placeholder="target 或 target::persona" aria-label="手动输入知识页会话 ID">
+                  <input class="field field--wide" type="text" id="memPageSessionManual" placeholder="输入完整会话 ID（含可选 ::角色ID）" aria-label="手动输入知识页会话 ID">
                 </details>
               </div>
               <div id="memPageTemplates" class="cfg-inline mb-3"></div>
@@ -641,19 +650,18 @@
             </div>
             <div class="card-body"><div class="card-body-inner">
               <div class="form-row">
-                <div class="form-group flex-1"><label for="evalCaseId">用例 ID</label><input class="field" type="text" id="evalCaseId" placeholder="temporal-1"></div>
-                <div class="form-group flex-2"><label for="evalQuestion">问题</label><input class="field" type="text" id="evalQuestion" placeholder="上次在酒馆发生了什么？"></div>
+                <div class="form-group flex-1"><label for="evalCaseId">用例名称 / 编号</label><input class="field" type="text" id="evalCaseId" placeholder="如：酒馆事件-1"></div>
+                <div class="form-group flex-2"><label for="evalQuestion">测试问题</label><input class="field" type="text" id="evalQuestion" placeholder="上次在酒馆发生了什么？"></div>
               </div>
-              <div class="fs-12 t3 mb-2">运行期按当前召回条数检索；修改分块大小不会自动重切已上传文档。</div>
               <label class="fs-12 t3 row mb-2">
-                <input type="checkbox" id="evalUseLLM"> 含模型重排（可能产生额外费用，默认关闭）
+                <input type="checkbox" id="evalUseLLM"> 启用模型重排（可能产生额外费用）
               </label>
               <div class="form-row">
-                <div class="form-group flex-1"><label for="evalScope">会话范围 ID（高级）</label><input class="field" type="text" id="evalScope" placeholder="留空使用默认范围"></div>
-                <div class="form-group flex-1"><label for="evalPersona">角色 ID（高级）</label><input class="field" type="text" id="evalPersona" placeholder="留空使用默认角色"></div>
+                <div class="form-group flex-1"><label for="evalScope">限定会话（可选）</label><input class="field" type="text" id="evalScope" placeholder="留空表示默认范围"></div>
+                <div class="form-group flex-1"><label for="evalPersona">限定角色（可选）</label><input class="field" type="text" id="evalPersona" placeholder="留空表示默认角色"></div>
               </div>
-              <div class="form-group"><label for="evalExpected">期望来源（逗号分隔，支持 doc:/kb:/grp:/mem:/wb:）</label><input class="field field--wide" type="text" id="evalExpected"></div>
-              <div class="form-group"><label for="evalTags">标签（逗号分隔）</label><input class="field field--wide" type="text" id="evalTags" placeholder="temporal,negation"></div>
+              <div class="form-group"><label for="evalExpected" title="支持前缀：doc: 文档、kb: 内置库、grp: 分组、mem: 记忆、wb: 世界书">期望命中的来源（逗号分隔）</label><input class="field field--wide" type="text" id="evalExpected" placeholder="如：doc:设定集.md, wb:酒馆, mem:12"></div>
+              <div class="form-group"><label for="evalTags">标签（逗号分隔，可选）</label><input class="field field--wide" type="text" id="evalTags" placeholder="如：时间线索, 否定句"></div>
               <button type="button" class="btn btn--gray" data-action="eval-save">保存用例</button>
               <div class="table-wrap mt-3">
                 <table class="data">
@@ -697,7 +705,7 @@
                 </select>
                 <details class="advanced-field mt-2">
                   <summary>高级：手动输入原始会话 ID</summary>
-                  <input class="field field--wide" type="text" id="logSessionManual" placeholder="target 或 target::persona" aria-label="手动输入日志会话 ID">
+                  <input class="field field--wide" type="text" id="logSessionManual" placeholder="输入完整会话 ID（含可选 ::角色ID）" aria-label="手动输入日志会话 ID">
                 </details>
               </div>
               <div class="cfg-inline mb-3">
@@ -705,11 +713,9 @@
                 <button type="button" class="btn btn--gray" data-action="log-export" data-value="markdown">导出 Markdown</button>
                 <button type="button" class="btn btn--gray" data-action="log-export" data-value="txt">导出 TXT</button>
               </div>
-              <div class="note mb-3">
-                这里显示本机 Bot 已记录的会话。面板采用单管理员模式；请只在自用环境中查看对话记录。
-              </div>
-              <div class="note mb-3">
-                需先在「配置 → RAG 与动态记忆」开启「保存原始对话日志」，激活中的 RP 对话才会按会话记录于此，供断点续传与回看。
+              <div class="row-wrap between note mb-3">
+                <span>仅记录开启「保存原始对话日志」后的 RP 对话，请在自用环境查看。</span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="rag-config-open">日志设置</button>
               </div>
               <div class="table-wrap">
                 <table class="data">
@@ -735,11 +741,11 @@
         </div>
       </div></div>
       <div class="page">
-        <div class="note">同组共享角色、状态、记忆和近期文字剧情；回复仍发送到发起本轮的入口。未入组会话保持独立。图片、语音和工具内部过程暂不跨入口复制。<br>新入口必须先在该私聊或群聊发送一次 <code>/quill</code>；发送后点上方「刷新入口」，或切回本页时会自动重新读取。</div>
+        <div class="note">同组共享角色卡、状态、记忆与近期文字剧情，回复仍回到发起入口（媒体暂不跨入口同步）。新入口需先发送一次 <code>/quill</code> 再刷新。</div>
         <div id="groups-capability"></div>
         <div id="groups-list" class="group-grid" aria-live="polite"></div>
         <div class="card" id="groups-archived-card" hidden><div class="card-head"><h3>已解散档案</h3><span class="card-head-sub">保留组历史，成员已恢复独立数据</span></div><div class="card-body"><div class="card-body-inner" id="groups-archived"></div></div></div>
-        <div class="card mt-4"><div class="card-head"><h3>参与者关联</h3><span class="card-head-sub">仅管理员可操作</span></div><div class="card-body"><div class="card-body-inner"><p class="row-desc">只有确认账号属于同一人时才关联；相同昵称、头像或数字 ID 不会自动关联，也不会因此获得管理员权限。</p><fieldset class="group-choices"><legend class="sr-only">选择参与者</legend><div id="group-actors"></div></fieldset><div class="group-actions"><button type="button" class="btn btn--gray" data-action="group-actors-link">确认属于同一人</button><button type="button" class="btn btn--gray" data-action="group-actors-unlink">解除所选关联</button></div></div></div></div>
+        <div class="card mt-4"><div class="card-head"><h3>参与者关联</h3><span class="card-head-sub">合并同一人的多平台账号</span></div><div class="card-body"><div class="card-body-inner"><p class="row-desc">仅确认属于同一人时再关联；关联不授予管理员权限。</p><fieldset class="group-choices"><legend class="sr-only">选择参与者</legend><div id="group-actors"></div></fieldset><div class="group-actions"><button type="button" class="btn btn--gray" data-action="group-actors-link">确认属于同一人</button><button type="button" class="btn btn--gray" data-action="group-actors-unlink">解除所选关联</button></div></div></div></div>
       </div>
     </section>
 
@@ -749,19 +755,18 @@
         <div class="toolbar"><button type="button" class="btn btn--gray" data-action="tasks-refresh">刷新</button></div>
       </div></div>
       <div class="page">
-        <div class="note">同类同目标的进行中任务会复用。取消在当前步骤结束后生效，已提交的结果会保留；完成记录短期保留。</div>
+        <div class="note">相同目标的进行中任务会自动复用；取消后将保留已完成的结果。</div>
         <div id="tasks-storage" class="card" aria-live="polite"></div>
         <div id="tasks-list" class="card" aria-live="polite"></div>
-        <div class="card"><div class="card-head"><h3>会话与角色诊断</h3></div><div class="card-body"><div class="card-body-inner">
-          <p class="row-desc">核对当前入口使用的角色和独立状态。查询不会合并会话或关联参与者。</p>
-          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="scope-umo">会话入口</label><span class="row-desc">显示已观测到的私聊、群聊或频道入口。</span></div><div class="cfg-row-control"><select class="field" id="scope-umo"><option value="">选择会话入口…</option></select></div></div>
+        <div class="card"><div class="card-head"><h3>会话与角色诊断</h3><span class="card-head-sub">只读查询，不会修改数据</span></div><div class="card-body"><div class="card-body-inner">
+          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="scope-umo">会话入口</label></div><div class="cfg-row-control"><select class="field" id="scope-umo"><option value="">选择会话入口…</option></select></div></div>
           <details class="advanced-field mb-3">
-            <summary>高级：手动输入原始会话 UMO</summary>
-            <input class="field field--wide" id="scope-umo-manual" placeholder="platform:message_type:session" aria-label="手动输入会话 UMO">
+            <summary>高级：手动输入原始入口 ID</summary>
+            <input class="field field--wide" id="scope-umo-manual" placeholder="平台:消息类型:会话ID" aria-label="手动输入原始入口 ID">
           </details>
-          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="scope-persona">角色 ID</label><span class="row-desc">留空则使用该入口当前选中的角色。</span></div><div class="cfg-row-control"><input class="field" id="scope-persona" placeholder="留空使用当前角色"></div></div>
+          <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="scope-persona">角色卡 ID（可选）</label><span class="row-desc">留空则查该入口当前角色。</span></div><div class="cfg-row-control"><input class="field" id="scope-persona" placeholder="留空使用当前角色"></div></div>
           <div class="task-actions"><button type="button" class="btn btn--filled" data-action="scope-inspect">查询</button></div>
-          <pre id="scope-result" class="task-diagnostic" tabindex="0" aria-label="会话角色诊断结果" aria-live="polite"></pre>
+          <div id="scope-result" class="scope-diag" aria-label="会话角色诊断结果" aria-live="polite"></div>
         </div></div></div>
       </div>
     </section>
@@ -781,22 +786,21 @@
       <div class="page">
         <div class="card" id="usage-filters"><div class="card-head"><h3>筛选</h3><span class="card-head-sub">时间、会话与入口</span></div><div class="card-body"><div class="card-body-inner">
           <div class="usage-filter-grid">
-            <label class="usage-filter"><span>时间范围</span><select class="field" id="usage-days"><option value="1">近 24 小时</option><option value="7" selected>近 7×24 小时</option><option value="30">近 30×24 小时</option><option value="366">保留期内全部</option></select></label>
-            <label class="usage-filter"><span>逻辑会话 / 会话组</span><select class="field" id="usage-scope"><option value="">全部会话</option></select></label>
+            <label class="usage-filter"><span>时间范围</span><select class="field" id="usage-days"><option value="1">近 24 小时</option><option value="7" selected>近 7 天</option><option value="30">近 30 天</option><option value="366">保留期内全部</option></select></label>
+            <label class="usage-filter"><span>会话 / 组</span><select class="field" id="usage-scope"><option value="">全部会话</option></select></label>
             <label class="usage-filter"><span>用途</span><select class="field" id="usage-purpose"><option value="">全部用途</option><option value="main">主回复</option><option value="decision_probe">决策连通性测试</option><option value="decision">剧情决策</option><option value="status_extract">状态提取</option><option value="memory_summary">单轮摘要</option><option value="context_summary">多轮摘要</option><option value="context_compact">上下文压缩</option><option value="reflection">闲时反思</option><option value="knowledge_page_refresh">知识页刷新</option><option value="persona_convert">人格转换</option><option value="rerank">重排</option><option value="rerank_llm">模型重排</option><option value="embedding">向量化</option></select></label>
-            <label class="usage-filter"><span>模型</span><input class="field" id="usage-model" placeholder="留空显示全部"></label>
-            <label class="usage-filter"><span>供应商 ID</span><input class="field" id="usage-provider" placeholder="留空显示全部"></label>
-            <label class="usage-filter"><span>角色 ID</span><input class="field" id="usage-persona" placeholder="留空显示全部"></label>
-            <label class="usage-filter"><span>物理入口</span><select class="field" id="usage-origin"><option value="">全部入口</option></select></label>
+            <label class="usage-filter"><span>模型</span><input class="field" id="usage-model" placeholder="全部模型"></label>
+            <label class="usage-filter"><span>供应商</span><input class="field" id="usage-provider" placeholder="全部供应商"></label>
+            <label class="usage-filter"><span>角色卡</span><input class="field" id="usage-persona" placeholder="全部角色卡"></label>
+            <label class="usage-filter"><span>会话入口</span><select class="field" id="usage-origin"><option value="">全部入口</option></select></label>
           </div>
           <div id="usage-chips" aria-label="已选筛选"></div>
         </div></div></div>
         <p id="usage-message" role="status" aria-live="polite"></p>
-        <p class="usage-note" id="usage-snapshot"></p>
-        <p class="usage-note" id="usage-context-status"></p>
+        <div class="usage-status-row" id="usage-snapshot"></div>
+        <div class="usage-status-row" id="usage-context-status"></div>
         <div id="usage-results" hidden aria-busy="false">
           <div id="usage-overview"></div>
-          <p class="usage-note">近 N×24 小时按 UTC 日期分组；仅显示有记录跨度及中间日期，实际受保留期与记录上限影响。未知量不填零。</p>
           <div id="usage-visuals"></div><div id="usage-cache"></div><div id="usage-details"></div>
         </div>
       </div>
@@ -815,8 +819,8 @@
           </div>
 
           <div class="toolbar">
-            <button type="button" class="btn btn--sm btn--gray" data-action="trace-live" id="traceLiveBtn" title="开启后新一轮对话的追踪实时推入列表（SSE，失败自动降级为 15 秒轮询）">
-              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkle"/></svg>实时：关
+            <button type="button" class="btn btn--sm btn--gray" data-action="trace-live" id="traceLiveBtn" title="开启后自动更新最新轮次的诊断记录">
+              <span class="dot" aria-hidden="true"></span>实时追踪：关
             </button>
             <select class="field" id="traceSession" style="width:auto;min-width:min(220px, 100%)" aria-label="选择会话">
               <option value="">加载中…</option>
@@ -830,9 +834,7 @@
 
       <div class="page">
         <div class="note mb-3">
-          <span>每轮对话的注入追踪：命中了什么、以什么顺序注入、各环节是否降级。用于排查「设定漏注入 /
-          角色失忆」类问题。纯内存记录——重启即清、不写盘；会话只以哈希标识，不含原始会话 ID 与对话内容。
-          与聊天内 <span class="mono">/quill debug</span> 的「Trace」行同源（同一 trace_id 结论一致）。</span>
+          <span>仅保存在内存中（重启清空、不记录对话原文），用于排查设定漏注入或角色失忆；与聊天内 <code>/quill debug</code> 同源。</span>
         </div>
 
         <div class="card">
@@ -850,21 +852,21 @@
         <div class="card">
           <div class="card-head">
             <h3>模拟检索</h3>
-            <span class="card-head-sub">零写入沙盒——不产生模型调用，结果不进追踪列表</span>
+            <span class="card-head-sub">本地试跑，不调用模型、不写入记录</span>
           </div>
           <div class="card-body"><div class="card-body-inner">
             <div class="trace-sim-form">
-              <textarea class="field" id="simText" rows="3" placeholder="要模拟的用户输入（可粘贴多轮对话文本充当上下文）" aria-label="模拟输入"></textarea>
+              <textarea class="field" id="simText" rows="3" placeholder="粘贴用户输入或几轮对话，测试会命中哪些世界书与素材" aria-label="模拟输入"></textarea>
               <div class="row-wrap">
-                <select class="field" id="simPersona" style="width:auto;min-width:min(180px, 100%)" aria-label="角色卡（决定绑定模式）">
-                  <option value="">不绑定角色卡（各知识系统保持关闭）</option>
+                <select class="field" id="simPersona" style="width:auto;min-width:min(180px, 100%)" aria-label="角色卡">
+                  <option value="">不选角色卡（不加载世界书、素材和文档）</option>
                 </select>
-                <input type="text" class="field flex-1" id="simVars" style="min-width:min(180px, 100%)" placeholder='会话变量覆盖（JSON，如 {"好感度": 85}；留空=条件条目按未达标）' aria-label="会话变量">
+                <input type="text" class="field flex-1" id="simVars" style="min-width:min(180px, 100%)" placeholder='模拟状态变量（可选），如 {"好感度": 85}' aria-label="会话变量">
                 <button type="button" class="btn btn--filled btn--sm" data-action="trace-simulate">
                   <svg class="icon icon--sm" aria-hidden="true"><use href="#i-flask"/></svg>运行模拟
                 </button>
               </div>
-              <div class="t3 fs-12">覆盖：激活判定 → 世界书（含条件条目）→ 素材库 → 预算画像。RAG/记忆检索需原始会话标识，面板侧不可用（模块表标 skipped）；聊天内 <span class="mono">/quill test wb|wr|mem</span> 可带会话跑并回 Trace 锚点。</div>
+              <div class="t3 fs-12">覆盖世界书、写作素材与字数预算；如需含文档与记忆的完整测试，请在聊天中发送 <code>/quill test</code>。</div>
             </div>
             <div id="simResult" hidden></div>
           </div></div>
@@ -872,15 +874,15 @@
 
         <div class="card">
           <div class="card-head">
-            <h3>体检</h3>
-            <span class="card-head-sub">世界书与角色卡的静态检查（纯本地分析）</span>
+            <h3>设定体检</h3>
+            <span class="card-head-sub">检查世界书与角色卡绑定</span>
             <span class="grow"></span>
             <button type="button" class="btn btn--sm btn--gray" data-action="trace-lint">
               <svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg>运行体检
             </button>
           </div>
           <div class="card-body"><div class="card-body-inner">
-            <div id="lintResult"><div class="t3 fs-12">检查重复/宽泛/不可达关键词、坏条件、幽灵绑定、常驻预算水位。</div></div>
+            <div id="lintResult"><div class="t3 fs-12">检查重复/宽泛关键词、无法触发条目、条件语法、失效绑定与常驻占用。</div></div>
           </div></div>
         </div>
       </div>
@@ -950,12 +952,11 @@
                     <div class="unit-wrap"><input class="field" type="number" id="c-wb-max" value="4"><span class="unit">条</span></div>
                   </div>
                   <div class="cfg-field">
-                    <label class="cfg-field-label" for="c-wb-pos">提示词注入位置</label>
+                    <label class="cfg-field-label" for="c-wb-pos">提示词注入位置 <span class="badge badge--off" id="c-wb-pos-lock" hidden>已由稳定布局接管</span></label>
                     <select class="field field--wide" id="c-wb-pos" data-seg="1">
-                      <option value="user_prefix" data-short="贴脸输出">贴脸输出（user_prefix）— 推荐</option>
-                      <option value="system_end" data-short="系统末尾">系统末尾（system_end）</option>
+                      <option value="user_prefix" data-short="贴脸输出">贴脸输出（用户消息前，推荐）</option>
+                      <option value="system_end" data-short="系统末尾">系统提示词末尾</option>
                     </select>
-                    <span class="hint">稳定布局开启时此项不生效。关闭稳定布局后，user_prefix 放在用户消息前，system_end 放在系统提示词尾部。</span>
                   </div>
                   <div class="cfg-field">
                     <label class="cfg-field-label" for="c-wb-sens">匹配灵敏度</label>
@@ -985,7 +986,7 @@
                   <div class="cfg-row">
                     <div class="cfg-row-text">
                       <div class="cfg-row-title">角色卡导入自动转换内嵌世界书</div>
-                      <div class="cfg-row-desc">导入 V2/V3 角色卡时，自动把卡内的 character_book 转成世界书并绑定到新角色。</div>
+                      <div class="cfg-row-desc">导入角色卡时自动提取内嵌世界书并绑定。</div>
                     </div>
                     <div class="cfg-row-control">
                       <label class="switch"><input type="checkbox" id="c-wb-card-embed"><span class="switch-track"></span></label>
@@ -993,8 +994,8 @@
                   </div>
                   <div class="cfg-row" data-config-advanced hidden>
                     <div class="cfg-row-text">
-                      <div class="cfg-row-title">世界书递归触发</div>
-                      <div class="cfg-row-desc">已注入条目的正文可继续匹配其他条目；受步数、Token 与 visited 防环约束，默认关闭。</div>
+                      <div class="cfg-row-title">世界书连锁触发（递归）</div>
+                      <div class="cfg-row-desc">已命中条目的正文可继续触发其他条目（自动防死循环）。</div>
                     </div>
                     <div class="cfg-row-control">
                       <label class="switch"><input type="checkbox" id="c-wb-recursion"><span class="switch-track"></span></label>
@@ -1003,12 +1004,10 @@
                   <div class="cfg-field" data-config-advanced hidden>
                     <label class="cfg-field-label" for="c-wb-recursion-steps">递归最大步数</label>
                     <div class="unit-wrap"><input class="field" type="number" min="1" max="10" id="c-wb-recursion-steps" value="3"><span class="unit">层</span></div>
-                    <span class="hint">仅在递归触发开启时生效，按父条目到子条目的路径深度计算。</span>
                   </div>
                   <div class="cfg-field" data-config-advanced hidden>
                     <label class="cfg-field-label" for="c-wb-recursion-tokens">递归 Token 估算上限</label>
                     <div class="unit-wrap"><input class="field" type="number" min="100" id="c-wb-recursion-tokens" value="2000"><span class="unit">token</span></div>
-                    <span class="hint">递归带出的条目总量上限；达到后停止并记录 recursion_limit。</span>
                   </div>
                 </div></div>
               </div>
@@ -1087,7 +1086,7 @@
                   <div class="cfg-row">
                     <div class="cfg-row-text">
                       <div class="cfg-row-title">启用状态栏</div>
-                      <div class="cfg-row-desc warn">受大模型稀疏注意力机制影响，稳定性有限，切换后不保证每次生效。</div>
+                      <div class="cfg-row-desc warn">实验性功能，稳定性取决于当前模型表现。</div>
                     </div>
                     <div class="cfg-row-control">
                       <label class="switch"><input type="checkbox" id="c-sb-enabled"><span class="switch-track"></span></label>
@@ -1100,17 +1099,17 @@
                   <div class="cfg-field">
                     <label class="cfg-field-label" for="c-sb-plots">剧情走向选项（用 | 分隔）</label>
                     <input class="field field--wide" type="text" id="c-sb-plots" value="继续当前话题|转换场景|结束互动">
-                    <span class="hint">留空则不显示该行。</span>
+                    <span class="hint">留空将使用默认三项（继续当前话题 / 转换场景 / 结束互动）。</span>
                   </div>
                   <div class="cfg-field">
                     <label class="cfg-field-label" for="c-sb-placeholder">缺省占位符</label>
                     <input class="field" type="text" id="c-sb-placeholder" value="未设置" maxlength="12">
-                    <span class="hint">字段未匹配到值时显示的文本，例如「未知」「—」。</span>
+                    <span class="hint">字段未匹配到值时显示，如「未知」「—」。</span>
                   </div>
                   <div class="cfg-row cfg-row--stack">
                     <div class="cfg-row-text">
-                      <div class="cfg-row-title">标注字段变化</div>
-                      <div class="cfg-row-desc">可量化的字段（如好感度）相对上一轮的变化会带标注，形如「好感度：84/100（↑2）」。文本字段（心情、位置、当前想法）不加标注——它们每轮都在变，新值本身即信息，挂箭头只会淹没真正有价值的数值变化。</div>
+                      <div class="cfg-row-title">标注数值变化</div>
+                      <div class="cfg-row-desc">仅对可量化字段显示增减箭头（如「84/100 ↑2」）。</div>
                     </div>
                     <div class="cfg-row-control">
                       <label class="switch"><input type="checkbox" id="c-sb-delta"><span class="switch-track"></span></label>
@@ -1118,39 +1117,39 @@
                   </div>
                   <div class="cfg-row cfg-row--stack">
                     <div class="cfg-row-text">
-                      <div class="cfg-row-title">模型智能提取</div>
-                      <div class="cfg-row-desc warn">当状态栏格式完全不合规、5 级解析全部失败时，额外调用一次轻量模型提取字段（3 秒超时）。开启后每次失败都会多消耗一次模型调用。</div>
+                      <div class="cfg-row-title">模型兜底提取</div>
+                      <div class="cfg-row-desc warn">常规解析失败时额外调用一次轻量模型提取字段（会产生调用费用）。</div>
                     </div>
                     <div class="cfg-row-control">
                       <label class="switch"><input type="checkbox" id="c-sb-llm-extract"><span class="switch-track"></span></label>
                     </div>
                   </div>
                   <div class="cfg-field">
-                    <label class="cfg-field-label" for="c-sb-llm">状态栏提取模型</label>
+                    <label class="cfg-field-label" for="c-sb-llm">提取用模型</label>
                     <select class="field field--wide" id="c-sb-llm"></select>
-                    <span class="hint">留空则回退到 RAG 摘要模型。建议选择轻量、便宜的模型。</span>
+                    <span class="hint">留空沿用记忆摘要模型，建议选轻量低价模型。</span>
                   </div>
                 </div>
                 <div class="sb-col sb-col--tpl">
                   <div class="cfg-field">
-                    <label class="cfg-field-label" for="c-sb-tpl">渲染 Markdown 模板</label>
+                    <label class="cfg-field-label" for="c-sb-tpl">Markdown 平台模板</label>
                     <textarea class="field mono fs-13" id="c-sb-tpl" rows="8" spellcheck="false"></textarea>
-                    <span class="hint">可用占位符 <code>{content}</code> 代表渲染后的状态栏正文。用于会渲染 Markdown 的平台（Discord、WebChat、飞书等）。</span>
+                    <span class="hint">用 <code>{content}</code> 表示正文；用于 Discord、WebChat、飞书等。</span>
                   </div>
                   <div class="cfg-field">
                     <label class="cfg-field-label" for="c-sb-tpl-plain">纯文本平台模板</label>
                     <textarea class="field mono fs-13" id="c-sb-tpl-plain" rows="4" spellcheck="false"></textarea>
-                    <span class="hint">QQ、微信这类不渲染 Markdown 的平台用这份。默认模板里的 <code>**</code> 与 <code>```</code> 在这些平台会原样显示给用户，故改用分隔线排版。</span>
+                    <span class="hint">用于 QQ、微信等不渲染 Markdown 的平台。</span>
                   </div>
                   <div class="cfg-field">
                     <label class="cfg-field-label" for="c-sb-plain-plat">按纯文本渲染的平台</label>
-                    <input class="field field--wide" type="text" id="c-sb-plain-plat" spellcheck="false" placeholder="留空使用内置默认">
-                    <span class="hint">AstrBot 适配器名，用 <code>|</code> 分隔。留空由内置能力档案判定（QQ/微信等自动纯文本，Telegram/Slack/KOOK 用各自方言）；未收录的平台按纯文本保守处理。</span>
+                    <input class="field field--wide" type="text" id="c-sb-plain-plat" spellcheck="false" placeholder="留空自动识别（多平台用 | 分隔）">
+                    <span class="hint">填 AstrBot 适配器名；留空自动按内置平台档案处理。</span>
                   </div>
                   <div class="cfg-field">
                     <label class="cfg-field-label" for="c-sb-dialect">平台方言覆盖</label>
                     <input class="field field--wide" type="text" id="c-sb-dialect" spellcheck="false" placeholder="如 telegram=telegram|mybot=plain">
-                    <span class="hint">按 <code>平台=方言</code> 覆盖状态栏模板与工具消息清洗，多条用 <code>|</code> 分隔，<code>*</code> 可作通配。方言可选 plain、markdown、telegram、slack、kmarkdown；本项优先于上面的纯文本名单。</span>
+                    <span class="hint">可选 plain / markdown / telegram / slack / kmarkdown，支持 <code>*</code> 通配。</span>
                   </div>
                 </div>
               </div>
@@ -1225,14 +1224,14 @@
             </div>
             <div class="card-body"><div class="card-body-inner">
               <div class="cfg-field">
-                <label class="cfg-field-label" for="c-rag-emb">Embedding 模型</label>
+                <label class="cfg-field-label" for="c-rag-emb">向量模型</label>
                 <select class="field field--wide" id="c-rag-emb"></select>
-                <span class="hint">用于文本向量化。留空使用本地 bge-small。切换提供商会改变向量维度，已上传文档需重新上传。</span>
+                <span class="hint">切换模型后需在「文档知识库」重建索引。</span>
               </div>
               <div class="cfg-row">
                 <div class="cfg-row-text">
-                  <div class="cfg-row-title">允许本地 Embedding 回退</div>
-                  <div class="cfg-row-desc">API 向量模型不可用时，自动使用本地 bge-small 模型。</div>
+                  <div class="cfg-row-title">允许本地向量模型兜底</div>
+                  <div class="cfg-row-desc">云端向量模型不可用时自动切换本地模型。</div>
                 </div>
                 <div class="cfg-row-control">
                   <label class="switch"><input type="checkbox" id="c-rag-local"><span class="switch-track"></span></label>
@@ -1240,17 +1239,17 @@
               </div>
               <div class="cfg-row">
                 <div class="cfg-row-text">
-                  <div class="cfg-row-title">启用 AstrBot 内置知识库</div>
-                  <div class="cfg-row-desc">把 AstrBot 面板「知识库」页建的库作为可绑定源（<code>kb:库名</code>）纳入人设绑定与检索。关闭后完全不触碰 kb_manager。</div>
+                  <div class="cfg-row-title">接入 AstrBot 内置知识库</div>
+                  <div class="cfg-row-desc">允许检索并绑定 AstrBot 面板中已创建的知识库（只读）。</div>
                 </div>
                 <div class="cfg-row-control">
                   <label class="switch"><input type="checkbox" id="c-rag-kb"><span class="switch-track"></span></label>
                 </div>
               </div>
               <div class="cfg-field">
-                <label class="cfg-field-label" for="c-rag-rerank">Rerank 重排模型</label>
+                <label class="cfg-field-label" for="c-rag-rerank">重排模型</label>
                 <select class="field field--wide" id="c-rag-rerank"></select>
-                <span class="hint">对向量初筛结果二次打分，明显提升检准率。建议配置。</span>
+                <span class="hint">对初筛结果二次排序，显著提升命中精度。</span>
               </div>              <div class="cfg-field">
                 <label class="cfg-field-label" for="c-rag-llm">摘要模型</label>
                 <select class="field field--wide" id="c-rag-llm"></select>
@@ -1377,7 +1376,7 @@
                   <button type="button" class="btn btn--sm btn--gray" data-action="stream-all" data-value="on">强制流式</button>
                   <button type="button" class="btn btn--sm btn--gray" data-action="stream-all" data-value="off">强制关闭</button>
                 </div>
-                <span class="hint">auto＝激活时关闭（默认）；on＝始终流式；off＝始终非流式。仅影响已有会话，新会话默认 auto；单聊可用 /stream 指令覆盖。</span>
+                <span class="hint">仅影响已有会话（自动 = 激活 RP 时关闭流式）；单聊可用 <code>/stream</code> 覆盖。</span>
               </div>
             </div></div>
           </div>
@@ -1411,10 +1410,10 @@
             <div class="card" data-config-advanced hidden>
               <div class="card-head"><h3>稳定上下文布局</h3></div>
               <div class="card-body"><div class="card-body-inner">
-                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-enabled">启用稳定提示词布局</label></div><div class="row-desc">把注入段按固定顺序与分组排列，让连续请求尽量共享同一前缀，从而提升供应商侧缓存命中率。开启后会覆盖世界书注入位置，可能改变模型行为并增加常驻输入；关闭恢复旧布局。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-cache-enabled"><span class="switch-track"></span></label></div></div>
-                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-dynamic-to-user-tail">临时动态上下文</label></div><div class="row-desc">在支持的宿主与 Provider 序列化路径上，把每轮变化的动态上下文移到用户消息尾部，避免打断前缀缓存；不支持时自动退回系统尾部，不自动重发请求。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-cache-dynamic-to-user-tail"><span class="switch-track"></span></label></div></div>
-                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-stable-sampling">稳定素材采样</label></div><div class="row-desc">让随机素材在采样窗口内保持同一批样本，避免每轮抽到不同素材导致缓存前缀失效；仅在稳定提示词布局开启时有效。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-cache-stable-sampling"><span class="switch-track"></span></label></div></div>
-                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-sampling-window">素材采样窗口（轮）</label></div><div class="row-desc">每多少轮重新抽取一次素材。数值越大，缓存前缀越稳定但素材多样性越低；按会话与角色固定种子。</div></div><div class="cfg-row-control"><div class="unit-wrap"><input class="field" type="number" id="c-cache-sampling-window" min="1" max="100" step="1"><span class="unit">轮</span></div></div></div>
+                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-enabled">启用稳定提示词布局</label></div><div class="row-desc">固定提示词前缀顺序以提升缓存命中率；开启后接管世界书注入位置。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-cache-enabled"><span class="switch-track"></span></label></div></div>
+                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-dynamic-to-user-tail">动态内容后置</label></div><div class="row-desc">将每轮变化的内容移至用户消息末尾，减少缓存失效（不支持时自动回退）。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-cache-dynamic-to-user-tail"><span class="switch-track"></span></label></div></div>
+                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-stable-sampling">稳定素材采样</label></div><div class="row-desc">在采样窗口内复用同一批随机素材，减少前缀变化。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-cache-stable-sampling"><span class="switch-track"></span></label></div></div>
+                <div class="cfg-row"><div class="cfg-row-text"><div class="cfg-row-title"><label for="c-cache-sampling-window">素材采样窗口</label></div><div class="row-desc">每隔几轮重新抽取一次素材（越大缓存越稳）。</div></div><div class="cfg-row-control"><div class="unit-wrap"><input class="field" type="number" id="c-cache-sampling-window" min="1" max="100" step="1"><span class="unit">轮</span></div></div></div>
               </div></div>
             </div>
           </div>
@@ -1467,8 +1466,8 @@
                 </div>
                 <div class="cfg-row">
                   <div class="cfg-row-text">
-                    <div class="cfg-row-title">在回复末尾显示注入报告</div>
-                    <div class="cfg-row-desc">每轮回复末尾附一行本轮命中构成（世界书/记忆/素材/文档及文档来源），用于核对灵敏度和召回条数等参数的调整效果。会进入聊天记录，纯沉浸 RP 时可关闭；关闭后仍可用 /quill debug 查看上一轮构成。</div>
+                    <div class="cfg-row-title">回复末尾附注入报告</div>
+                    <div class="cfg-row-desc">每轮末尾附一行命中摘要（会写入聊天记录）。</div>
                   </div>
                   <div class="cfg-row-control">
                     <label class="switch"><input type="checkbox" id="c-debug-report"><span class="switch-track"></span></label>
@@ -1477,7 +1476,7 @@
                 <div class="cfg-row">
                   <div class="cfg-row-text">
                     <div class="cfg-row-title">启用注入追踪</div>
-                    <div class="cfg-row-desc">记录每轮对话的注入诊断（命中了什么、注入顺序、各环节耗时），供 /quill debug 与面板「注入诊断」页排查「设定漏注入 / 角色失忆」类问题。纯内存记录，不写盘、不进对话，只读取注入流程已有数据，不产生额外模型调用。关闭后零采集零记录。</div>
+                    <div class="cfg-row-desc">仅存内存、无额外费用，供「注入诊断」页排查命中情况。</div>
                   </div>
                   <div class="cfg-row-control">
                     <label class="switch"><input type="checkbox" id="c-trace-enabled"><span class="switch-track"></span></label>
@@ -1522,10 +1521,6 @@
             </div></div>
           </div>
         </section>
-
-        <div class="page-foot">
-          界面字体：使用各系统自带字体（macOS 的 SF Pro / 苹方、Windows 的微软雅黑 / Segoe UI、Linux 的 Noto Sans SC），不加载外部字体资源。
-        </div>
       </div>
     </section>
 
@@ -1603,7 +1598,7 @@
       </button>
     </div>
     <div class="modal-body">
-      <p class="row-desc mb-3">读取 AstrBot 面板「人格」页里已创建的人格，用你配置的摘要模型（「配置 → RAG 与动态记忆 → 模型提供商」）整理成角色卡字段。人格本身不会被修改。</p>
+      <p class="row-desc mb-3">读取 AstrBot 面板中的人格，由摘要模型（「配置 → RAG 与记忆」）整理为角色卡，原人格不会被修改。</p>
       <div class="ab-status" id="abStatus" hidden></div>
       <div class="ab-list" id="abList" role="listbox" aria-label="AstrBot 人格"></div>
       <div class="form-group mt-4 mb-0">
@@ -1649,10 +1644,10 @@
         </div>
         <label class="check nowrap" style="margin:26px 0 0">
           <input type="checkbox" id="expKeepId" checked>
-          <span>保留身份键</span>
+          <span>保留原卡 ID</span>
         </label>
       </div>
-      <p class="row-desc mt-2">保留身份键时，导入方会用同一个 ID 覆盖原卡；取消勾选则每次导入都是新卡。世界书会写进 <code>character_book</code>，并保留来源书与条目的映射，方便再导入时还原。</p>
+      <p class="row-desc mt-2">勾选后再次导入将覆盖原卡，取消则作为新角色卡导入；附带的世界书会自动打包在卡内。</p>
 
       <div class="form-group mb-0">
         <div class="row between mb-2">
@@ -1694,7 +1689,7 @@
       </button>
     </div>
     <div class="modal-body">
-      <pre id="group-recent" class="group-preview" tabindex="0">选择会话组的「查看近期消息」。</pre>
+      <div id="group-recent" class="group-preview" tabindex="0"></div>
     </div>
   </div>
 </div>

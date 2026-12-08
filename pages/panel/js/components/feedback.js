@@ -98,7 +98,7 @@ function showToastWithAction(msg, type, actionLabel, actionFn, ms = 6000) {
 
   el.querySelector("[data-banner-undo]").addEventListener("click", () => {
     dismissBanner(el);
-    try { actionFn(); } catch (e) { showToast("撤销失败: " + e.message); }
+    try { actionFn(); } catch (e) { showToast("撤销失败：" + e.message); }
   });
   el.__bannerTimer = setTimeout(() => dismissBanner(el), ms);
   return el;
@@ -108,13 +108,14 @@ function showToastWithAction(msg, type, actionLabel, actionFn, ms = 6000) {
  * 应用内确认框（替代原生 confirm —— 面板沙箱未授予 allow-modals，
  * 原生 confirm 恒返回 false，会导致「未保存提示」把用户锁死在配置页）。
  */
-function sandboxConfirm(msg, callback, isDanger = false) {
+function sandboxConfirm(msg, callback, isDanger = false, confirmWord = "", opts = {}) {
   const scrim = $("#alertScrim");
   const okBtn = $("#alertOk");
   const cancelBtn = $("#alertCancel");
-  const confirmWord = arguments[3];
+  const options = (opts && typeof opts === "object") ? opts : {};
+  const titleText = options.title || (isDanger ? "确认危险操作" : "确认操作");
 
-  $("#alertTitle").textContent = isDanger ? "危险操作确认" : "操作确认";
+  $("#alertTitle").textContent = titleText;
   $("#alertMsg").textContent = msg || "";
   $("#alertBody").innerHTML = "";
 
@@ -122,27 +123,27 @@ function sandboxConfirm(msg, callback, isDanger = false) {
   okBtn.disabled = false;
 
   if (isDanger && confirmWord) {
-    const expected = String(confirmWord).trim().split(/\s+/)[0].normalize("NFC");
+    const expected = String(confirmWord).trim().normalize("NFC");
     $("#alertBody").innerHTML =
       `<div class="danger-box mb-3">` +
-      `此操作<b>不可逆</b>。请输入确认词的第一个单词 <b>${esc(expected)}</b> 以继续：</div>` +
-      `<input class="field field--wide" id="dangerInput" placeholder="请输入" autocomplete="off">` +
-      `<div class="hint t-danger" id="dangerHint" style="display:none">输入不匹配</div>`;
+      `此操作<b>不可撤销</b>。请输入 <b>${esc(expected)}</b> 以确认：</div>` +
+      `<input class="field field--wide" id="dangerInput" placeholder="输入「${esc(expected)}」" autocomplete="off">` +
+      `<div class="hint t-danger" id="dangerHint" style="display:none">输入内容不匹配</div>`;
     okBtn.className = "btn btn--destructive";
-    okBtn.textContent = "执行不可逆操作";
+    okBtn.textContent = options.okText || "确认执行";
     okBtn.disabled = true;
     const input = $("#dangerInput");
     input.addEventListener("input", () => {
-      const v = (input.value || "").trim().split(/\s+/)[0].normalize("NFC");
+      const v = (input.value || "").trim().normalize("NFC");
       const matched = !!v && v === expected;
       okBtn.disabled = !matched;
-      $("#dangerHint").style.display = matched ? "none" : "block";
+      $("#dangerHint").style.display = (!v || matched) ? "none" : "block";
     });
     okBtn.onclick = () => {
       if (okBtn.disabled) return;
       okBtn.disabled = true;
       okBtn.onclick = null;
-      const v = ($("#dangerInput").value || "").trim().split(/\s+/)[0].normalize("NFC");
+      const v = ($("#dangerInput").value || "").trim().normalize("NFC");
       if (v === expected) { closeAlert(); if (callback) callback(); }
     };
     openScrim(scrim);
@@ -151,7 +152,7 @@ function sandboxConfirm(msg, callback, isDanger = false) {
   }
 
   okBtn.className = isDanger ? "btn btn--destructive" : "btn btn--filled";
-  okBtn.textContent = isDanger ? "删除" : "确定";
+  okBtn.textContent = options.okText || (isDanger ? "删除" : "确定");
   okBtn.onclick = () => {
     if (okBtn.disabled) return;
     okBtn.disabled = true;

@@ -6,7 +6,9 @@
 import { api, apiPost, getBridge } from "../api.js";
 import { $, esc, fmtTime, withBusy } from "../utils.js";
 import {
-  CACHE_CAPABILITY_LABELS, CACHE_LAYOUT_LABELS, CACHE_SEGMENT_CHANGE_LABELS, labelOf,
+  CACHE_CAPABILITY_LABELS, CACHE_LAYOUT_LABELS, CACHE_SEGMENT_CHANGE_LABELS,
+  TRACE_ACTIVATION_LABELS, TRACE_DEGRADED_LABELS, TRACE_SECTION_LABELS,
+  formatFilterReason, labelOf,
 } from "../labels.js";
 
 export {
@@ -68,8 +70,14 @@ async function loadTracePage() {
       _renderEmpty(data.enabled);
       return;
     }
+    const nameCounts = new Map();
+    for (const s of sessions) {
+      const w = s.persona_name || s.persona_id || "未命名角色";
+      nameCounts.set(w, (nameCounts.get(w) || 0) + 1);
+    }
+    const dupNames = new Set([...nameCounts.entries()].filter(([, c]) => c > 1).map(([w]) => w));
     sel.innerHTML = sessions.map(s =>
-      `<option value="${esc(s.target_id_hash)}">${esc(_sessionLabel(s))}</option>`).join("");
+      `<option value="${esc(s.target_id_hash)}" title="会话哈希：${esc(s.target_id_hash)}">${esc(_sessionLabel(s, dupNames))}</option>`).join("");
     if (prev && sessions.some(s => s.target_id_hash === prev)) sel.value = prev;
     await _loadTurns();
   } catch (e) {
@@ -94,15 +102,17 @@ async function _loadSimPersonas() {
   } catch (_) { /* 静默降级 */ }
 }
 
-function _sessionLabel(s) {
-  const who = s.persona_name || s.persona_id || "未知角色";
-  return `${String(s.target_id_hash || "").slice(0, 8)}… / ${who}（${s.count} 轮）`;
+function _sessionLabel(s, dupNames) {
+  const who = s.persona_name || s.persona_id || "未命名角色";
+  const hash = String(s.target_id_hash || "").slice(0, 6);
+  const tag = dupNames && dupNames.has(who) && hash ? ` #${hash}` : "";
+  return `${who}${tag}（${s.count} 轮）`;
 }
 
 function _renderEmpty(enabled) {
   $("#traceList").innerHTML = enabled
-    ? '<div class="t3 tc p-5">暂无追踪记录——发起一轮对话后点「刷新」。</div>'
-    : '<div class="note">注入追踪已关闭（配置 → 系统与安全 → 调试与维护 → 启用注入追踪）。当前零采集零记录，开启后下一轮对话开始记录。<div class="mt-2"><button type="button" class="btn btn--filled btn--sm" data-action="trace-config-open">前往配置开启</button></div></div>';
+    ? '<div class="t3 tc p-5">暂无追踪记录，发起一轮对话后点「刷新」。</div>'
+    : '<div class="note">注入追踪已关闭，当前不记录对话诊断。<div class="mt-2"><button type="button" class="btn btn--filled btn--sm" data-action="trace-config-open">前往开启</button></div></div>';
 }
 
 async function _loadTurns() {
@@ -137,14 +147,15 @@ function _renderTurns(turns, enabled) {
 
 function _turnCard(t, opts = {}) {
   const sim = opts.simulate || t.simulate;
+  const actReason = t.activation_reason ? labelOf(t.activation_reason, TRACE_ACTIVATION_LABELS) : "";
   const act = t.activated
-    ? `<span class="badge badge--green">激活${t.activation_reason ? " · " + esc(t.activation_reason) : ""}</span>`
-    : '<span class="badge">未激活</span>';
+    ? `<span class="badge badge--green">激活${actReason ? " · " + esc(actReason) : ""}</span>`
+    : '<span class="badge badge--off">未激活</span>';
   const simBadge = sim
-    ? '<span class="badge badge--accent" title="模拟检索沙盒产物——零写入，不在最近轮次列表里">模拟</span>'
+    ? '<span class="badge badge--accent" title="模拟检索结果，不写入记录">模拟</span>'
     : "";
   const sb = t.statusbar_level
-    ? `<span class="badge badge--accent" title="状态栏六级链本轮命中级别">${esc(t.statusbar_level)}</span>`
+    ? `<span class="badge badge--accent" title="状态栏解析层级">${esc(t.statusbar_level)}</span>`
     : "";
   const warn = (t.warnings || []).length
     ? `<span class="badge badge--yellow" title="${esc((t.warnings || []).join("；"))}">${t.warnings.length} 警告</span>`
@@ -152,6 +163,7 @@ function _turnCard(t, opts = {}) {
   const hitParts = (t.module_results || [])
     .filter(m => (m.hits || 0) > 0)
     .map(m => `${MODULE_LABEL[m.module] || m.module}×${m.hits}`);
+  const durText = t.duration_ms != null ? `${t.duration_ms}ms` : "—";
   return `
   <div class="trace-turn" data-trace-id="${esc(t.trace_id)}">
     <button type="button" class="trace-turn-head" data-action="trace-toggle" data-id="${esc(t.trace_id)}" aria-expanded="false">
@@ -162,9 +174,8 @@ function _turnCard(t, opts = {}) {
       <span class="fs-12 t3">${hitParts.length ? esc(hitParts.join(" · ")) : "无命中"}</span>
       <span class="grow"></span>
       ${sb}${warn}
-      <span class="fs-12 t3" title="trace_id（与 /quill debug 的 Trace 行同源）">${esc(String(t.trace_id || "").slice(0, 8))}…</span>
-      <span class="fs-12 t3">${esc(fmtTime(t.started_at))}</span>
-      <span class="fs-12 t3">${t.duration_ms ? t.duration_ms + "ms" : "—"}</span>
+      <span class="fs-12 t3" title="追踪编号：${esc(String(t.trace_id || ""))}（与 /quill debug 对应）">${esc(fmtTime(t.started_at))}</span>
+      <span class="fs-12 t3">${esc(durText)}</span>
     </button>
     <div class="trace-turn-body" hidden>
       ${_moduleTable(t)}
@@ -175,13 +186,12 @@ function _turnCard(t, opts = {}) {
   </div>`;
 }
 
-/* 漏斗列：candidates→hits（candidates=0 或缺省时只显示 hits——那是
-   未透传漏斗的老轮次/降级行，不给假零） */
+/* 候选→命中列：candidates=0 或缺省时只显示 hits（老轮次/降级行不给假零） */
 function _funnelCell(m) {
   const c = m.candidates ?? 0;
   const h = m.hits ?? 0;
   if (c > 0) {
-    return `<span class="mono fs-12" title="候选 ${c} 条 → 最终注入 ${h} 条；差值见近失明细">${c}→${h}</span>`;
+    return `<span class="mono fs-12" title="候选 ${c} 条 → 最终注入 ${h} 条">${c}→${h}</span>`;
   }
   return `<span class="fs-12">${h}</span>`;
 }
@@ -189,34 +199,34 @@ function _funnelCell(m) {
 function _moduleTable(t) {
   const mods = t.module_results || [];
   if (!mods.length) {
-    return '<div class="t3 fs-12 mb-2">（无模块记录——未激活轮只经过上下文恢复）</div>';
+    return '<div class="t3 fs-12 mb-2">未激活轮次，仅执行上下文恢复。</div>';
   }
   const rows = mods.map(m => {
     const state = m.error
-      ? `<span class="badge badge--red" title="错误类别">${esc(m.error)}</span>`
+      ? `<span class="badge badge--red" title="错误：${esc(m.error)}">异常</span>`
       : m.degraded
-        ? `<span class="badge badge--yellow" title="降级状态">${esc(m.degraded)}</span>`
-        : '<span class="badge badge--green">ok</span>';
-    /* 命中明细 + 近失明细（M1b：filtered_reason 的条目是「被规则挤掉」
-       的候选——设定漏注入排查的主线索） */
+        ? `<span class="badge badge--yellow" title="${esc(m.degraded)}">${esc(labelOf(m.degraded, TRACE_DEGRADED_LABELS))}</span>`
+        : '<span class="badge badge--green">正常</span>';
     const parts = (m.items || []).map(i => {
-      const reason = i.filtered_reason || "";
+      const reason = i.filtered_reason ? formatFilterReason(i.filtered_reason) : "";
       const score = i.score_or_kw ? `<span class="t3">（${esc(i.score_or_kw)}）</span>` : "";
       if (reason) {
-        return `<span class="badge badge--yellow" title="被过滤的候选">${esc(i.source_ref || "?")} · ${esc(reason)}</span>`;
+        const ref = i.source_ref ? `${esc(i.source_ref)} · ` : "";
+        return `<span class="badge badge--yellow" title="${esc(i.filtered_reason)}">${ref}${esc(reason)}</span>`;
       }
       return `<span class="fs-12">${esc(i.source_ref || "")}${score}</span>`;
     });
+    const stageMs = m.stage_ms != null ? `${m.stage_ms}ms` : "—";
     return `<tr>
       <td>${esc(MODULE_LABEL[m.module] || m.module)}</td>
       <td>${state}</td>
       <td>${_funnelCell(m)}</td>
-      <td class="fs-12">${m.stage_ms ? m.stage_ms + "ms" : "—"}</td>
+      <td class="fs-12">${esc(stageMs)}</td>
       <td class="fs-12">${parts.length ? parts.map(p => `<div>${p}</div>`).join("") : '<span class="t3">—</span>'}</td>
     </tr>`;
   }).join("");
   return `<div class="table-wrap"><table class="data">
-    <thead><tr><th>模块</th><th class="w-96">状态</th><th class="w-76">漏斗</th><th class="w-64">耗时</th><th>命中 / 近失明细</th></tr></thead>
+    <thead><tr><th>模块</th><th class="w-96">状态</th><th class="w-76">候选→命中</th><th class="w-64">耗时</th><th>命中 / 未入选原因</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
 
@@ -224,66 +234,74 @@ function _orderAndTokens(t) {
   const parts = [];
   const order = t.injection_order || [];
   if (order.length) {
-    parts.push(`<div class="fs-12"><span class="t3">注入段序：</span>${order.map(esc).join(" → ")}</div>`);
+    const pills = order.map(name =>
+      `<span class="badge" title="${esc(name)}">${esc(labelOf(name, TRACE_SECTION_LABELS))}</span>`
+    ).join('<span class="t3 fs-11" aria-hidden="true">→</span>');
+    parts.push(`<div class="trace-meta-row"><span class="fs-12 t3 nowrap">注入顺序</span><div class="trace-flow">${pills}</div></div>`);
   }
   const cache = t.cache_diagnostics;
   if (cache) {
     const capability = cache.temporary_capability || {};
     const layout = labelOf(cache.mode || "legacy", CACHE_LAYOUT_LABELS);
     const capabilityReason = labelOf(capability.reason || "disabled", CACHE_CAPABILITY_LABELS);
-    parts.push(`<div class="fs-12"><span class="t3">缓存布局：</span>${esc(layout)} · 临时上下文 ${esc(capabilityReason)}</div>`);
-    parts.push(`<div class="fs-12">${(cache.segments || []).map(s => {
-      const change = s.change
-        ? labelOf(s.change, CACHE_SEGMENT_CHANGE_LABELS)
-        : "—";
-      return `${esc(s.name)} ${s.chars} 字符 (${esc(change)})`;
-    }).join(" · ")}</div>`);
-    parts.push(`<div class="fs-12 t3">${esc(cache.note || "")}</div>`);
-    if (cache.legacy_scrub) parts.push('<div class="fs-12 t3">旧提醒清理延期：历史保存与压缩边界尚未验收。</div>');
+    parts.push(`<div class="trace-meta-row"><span class="fs-12 t3 nowrap">缓存布局</span><div class="row-wrap"><span class="badge badge--accent">${esc(layout)}</span><span class="badge badge--off">动态尾段：${esc(capabilityReason)}</span></div></div>`);
+    if ((cache.segments || []).length) {
+      const segTone = { added: "badge--green", changed: "badge--orange", removed: "badge--red", unchanged: "" };
+      const segPills = cache.segments.map(s => {
+        const ch = s.change ? labelOf(s.change, CACHE_SEGMENT_CHANGE_LABELS) : "";
+        const tone = segTone[s.change] || "";
+        const label = labelOf(s.name, TRACE_SECTION_LABELS);
+        return `<span class="badge ${tone}" title="${esc(s.name)}：${s.chars} 字符${ch ? "（" + esc(ch) + "）" : ""}">${esc(label)} · ${s.chars}字${ch && s.change !== "unchanged" ? " " + esc(ch) : ""}</span>`;
+      }).join("");
+      parts.push(`<div class="trace-meta-row"><span class="fs-12 t3 nowrap">分段变化</span><div class="row-wrap">${segPills}</div></div>`);
+    }
+    if (cache.note) parts.push(`<div class="fs-12 t3">${esc(cache.note)}</div>`);
+    if (cache.legacy_scrub) parts.push('<div class="fs-12 t3">历史提醒暂保留（未自动清理）。</div>');
   }
   const tk = t.token_estimate || {};
   if (tk.est_tokens !== undefined) {
-    parts.push(`<div class="fs-12"><span class="t3">估算 Token：</span>约 ${tk.est_tokens}（稳定段 ${tk.stable_chars ?? 0} + 动态段 ${tk.dynamic_chars ?? 0} 字符，中文按 2 字符/token 粗估，仅量级参考）</div>`);
+    parts.push(`<div class="trace-meta-row"><span class="fs-12 t3 nowrap">估算用量</span><span class="fs-12" title="按中文约 2 字符/token 粗估，仅供参考">约 <b>${tk.est_tokens}</b> Token <span class="t3">（稳定 ${tk.stable_chars ?? 0} + 动态 ${tk.dynamic_chars ?? 0} 字符）</span></span></div>`);
   }
   if (tk.simulated_chars !== undefined) {
+    const maxLen = Number(tk.max_prompt_length) || 0;
+    const pct = maxLen > 0 ? Math.min(100, Math.round((tk.simulated_chars / maxLen) * 100)) : 0;
     const over = tk.over_budget
       ? '<span class="badge badge--yellow">超预算</span>'
       : '<span class="badge badge--green">预算内</span>';
-    parts.push(`<div class="fs-12"><span class="t3">预算画像：</span>模拟内容约 ${tk.simulated_chars} 字符 / 上限 ${tk.max_prompt_length} ${over}</div>`);
+    parts.push(`<div class="trace-meta-row"><span class="fs-12 t3 nowrap">预算占用</span><div class="ux-prog ux-prog--wide"><span class="ux-prog-track"><i class="${tk.over_budget ? "is-warn" : "is-good"}" style="width:${pct}%"></i></span><span class="ux-prog-label">${tk.simulated_chars} / ${tk.max_prompt_length} 字符</span></div>${over}</div>`);
   }
   const stats = t.inject_stats || {};
   const statKeys = ["wb", "mem", "core_mem", "wr", "doc"];
   const statParts = statKeys.filter(k => stats[k] !== undefined)
-    .map(k => `${MODULE_LABEL[k] || k}×${stats[k]}`);
+    .map(k => `<span class="badge">${esc(MODULE_LABEL[k] || k)}×${stats[k]}</span>`);
   if (statParts.length) {
-    parts.push(`<div class="fs-12"><span class="t3">注入构成：</span>${esc(statParts.join(" · "))}（与回复末尾报告行、/quill debug 同源）</div>`);
+    parts.push(`<div class="trace-meta-row"><span class="fs-12 t3 nowrap">注入构成</span><div class="row-wrap">${statParts.join("")}</div></div>`);
   }
   const warns = t.warnings || [];
   if (warns.length) {
-    parts.push(`<div class="fs-12"><span class="t3">警告：</span>${warns.map(esc).join("；")}</div>`);
+    parts.push(`<div class="note note--warn mt-2"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>${warns.map(esc).join("；")}</span></div>`);
   }
   return parts.join("");
 }
 
-/* M1b 模块 3：裁剪事件（丢段/硬切/守卫撤回/预算画像） */
+/* M1b 模块 3：裁剪事件（丢段/硬切/撤回/预算预警） */
 function _truncEvents(t) {
   const evs = t.truncation_events || [];
   if (!evs.length) return "";
   const KIND_LABEL = {
-    section_dropped: "丢段", section_trimmed: "裁减检索条目", char_slice: "尾部硬切",
-    trigger_log_withdrawn: "守卫撤回触发日志", rag_tail_trimmed: "守卫裁剪RAG尾部",
+    section_dropped: "丢弃整段", section_trimmed: "裁减检索条目", char_slice: "尾部截断",
+    trigger_log_withdrawn: "自动撤回触发日志", rag_tail_trimmed: "自动裁剪检索尾部",
     budget_projection: "预算预警",
-    protected_floor_reached: "受保护段超过预算", fixed_or_user_floor_reached: "系统控制与用户正文超过预算",
+    protected_floor_reached: "核心段超出预算", fixed_or_user_floor_reached: "系统与正文超出预算",
   };
   const rows = evs.map(e => {
     const kind = KIND_LABEL[e.kind] || e.kind;
-    const sec = e.section ? `（段：${esc(e.section)}）` : "";
-    const where = e.where ? `<span class="t3">[${esc(e.where)}]</span> ` : "";
-    const extra = e.core_memory_protected ? "，核心记忆未受影响" : "";
-    return `<div class="fs-12">${where}${esc(kind)}${sec} −${e.dropped_chars ?? "?"} 字符${extra}</div>`;
+    const sec = e.section ? ` · ${esc(labelOf(e.section, TRACE_SECTION_LABELS))}` : "";
+    const extra = e.core_memory_protected ? '<span class="badge badge--green">核心记忆已保护</span>' : "";
+    return `<div class="row-wrap fs-12 mb-1"><span class="badge badge--orange" title="${esc(e.where || "")}">${esc(kind)}${sec}</span><span class="t2">−${e.dropped_chars ?? "?"} 字符</span>${extra}</div>`;
   }).join("");
   return `<div class="trace-trunc">
-    <div class="fs-12 mb-1"><span class="t3">裁剪事件（${evs.length}）：</span></div>
+    <div class="fs-12 t3 mb-1">裁剪记录（${evs.length}）</div>
     ${rows}
   </div>`;
 }
@@ -297,9 +315,9 @@ function _preview(t, opts = {}) {
     const note = s.note ? `<div class="t3 fs-12">${esc(s.note)}</div>` : "";
     const text = s.text
       ? `<pre class="trace-preview-text">${esc(s.text)}</pre>`
-      : '<div class="t3 fs-12">（内容略）</div>';
+      : '<div class="t3 fs-12">（检索原文不展示）</div>';
     return `<div class="trace-preview-sec">
-      <div class="fs-12 mb-1"><span class="mono">${esc(s.name)}</span> <span class="t3">${s.chars ?? 0} 字符</span></div>
+      <div class="fs-12 mb-1"><b title="${esc(s.name)}">${esc(labelOf(s.name, TRACE_SECTION_LABELS))}</b> <span class="t3">${s.chars ?? 0} 字符</span></div>
       ${note}${text}
     </div>`;
   }).join("");
@@ -355,9 +373,9 @@ async function runSimulate(el) {
 
 const LINT_CHECK_LABEL = {
   duplicate_keyword: "重复关键词", broad_keyword: "宽泛关键词",
-  empty_keys: "死条目", unreachable_entry: "灵敏度不可达",
-  condition_syntax: "条件语法错误", ghost_binding: "幽灵绑定",
-  budget_ratio: "常驻预算水位",
+  empty_keys: "无法触发", unreachable_entry: "灵敏度过低",
+  condition_syntax: "条件语法错误", ghost_binding: "失效绑定",
+  budget_ratio: "常驻占用偏高",
 };
 
 async function runLint(el) {
@@ -369,7 +387,7 @@ async function runLint(el) {
       const findings = (data && data.findings) || [];
       const summary = (data && data.summary) || {};
       if (!findings.length) {
-        box.innerHTML = '<div class="badge badge--green">通过</div> <span class="fs-12 t3">未发现问题（重复/宽泛/不可达关键词、坏条件、幽灵绑定、预算水位均正常）。</span>';
+        box.innerHTML = '<span class="badge badge--green">全部通过</span> <span class="fs-12 t3">未发现关键词、条件、绑定或预算异常。</span>';
         return;
       }
       const chips = Object.entries(summary)
@@ -392,6 +410,24 @@ async function runLint(el) {
    桥不可用（独立打开/直连模式）时降级为 15 秒轮询——面板最常见姿势是
    「开着看一眼」，轮询延迟可接受。 */
 
+function _setLiveBtn(el, mode) {
+  if (!el) return;
+  el.classList.toggle("is-live", mode === "on" || mode === "poll");
+  if (mode === "connecting") {
+    el.innerHTML = '<span class="dot dot--orange dot--pulse" aria-hidden="true"></span>连接中…';
+    el.title = "正在连接实时推送…";
+  } else if (mode === "on") {
+    el.innerHTML = '<span class="dot dot--green dot--pulse" aria-hidden="true"></span>实时追踪：开';
+    el.title = "新轮次将实时推入列表，点击关闭";
+  } else if (mode === "poll") {
+    el.innerHTML = '<span class="dot dot--green" aria-hidden="true"></span>实时追踪：开';
+    el.title = "当前每 15 秒自动刷新一次，点击关闭";
+  } else {
+    el.innerHTML = '<span class="dot" aria-hidden="true"></span>实时追踪：关';
+    el.title = "开启后自动更新最新轮次的诊断记录";
+  }
+}
+
 async function toggleTraceLive(el) {
   if (_traceLiveBusy) return;
   _traceLiveBusy = true;
@@ -399,10 +435,10 @@ async function toggleTraceLive(el) {
     if (_sseSubId || _pollTimer) {
       _traceLiveEpoch += 1;
       await _stopLive();
-      el.innerHTML = '<svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkle"/></svg>实时：关';
+      _setLiveBtn(el, "off");
       return;
     }
-    el.innerHTML = '<svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkle"/></svg>实时：连接中…';
+    _setLiveBtn(el, "connecting");
     const epoch = ++_traceLiveEpoch;
     const bridge = getBridge();
     if (bridge && typeof bridge.subscribeSSE === "function") {
@@ -414,6 +450,7 @@ async function toggleTraceLive(el) {
             if (epoch !== _traceLiveEpoch) return;
             _sseSubId = null;
             _startPolling();
+            _setLiveBtn($("#traceLiveBtn"), "poll");
           },
         });
         if (epoch !== _traceLiveEpoch) {
@@ -421,13 +458,13 @@ async function toggleTraceLive(el) {
           _sseSubId = null;
           return;
         }
-        el.innerHTML = '<svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkle"/></svg>实时：开';
+        _setLiveBtn(el, "on");
         return;
       } catch (_) { _sseSubId = null; /* 落到轮询 */ }
     }
     if (epoch !== _traceLiveEpoch) return;
     _startPolling();
-    el.innerHTML = '<svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkle"/></svg>实时：轮询';
+    _setLiveBtn(el, "poll");
   } finally {
     _traceLiveBusy = false;
   }
@@ -459,9 +496,7 @@ function disposeTrace() {
   _traceLiveEpoch += 1;
   _stopLive();
   const btn = $("#traceLiveBtn");
-  if (btn) {
-    btn.innerHTML = '<svg class="icon icon--sm" aria-hidden="true"><use href="#i-sparkle"/></svg>实时：关';
-  }
+  _setLiveBtn(btn, "off");
 }
 
 /* 实时推入：新轮次落库事件 → 会话匹配当前下拉时插到列表头 */
@@ -504,7 +539,7 @@ async function copyPreviewText(el) {
     el.textContent = "已复制";
     setTimeout(() => { el.textContent = orig; }, 1500);
   } catch (e) {
-    el.textContent = "复制失败（沙箱限制）";
+    el.textContent = "复制失败，请手动复制";
     setTimeout(() => { el.textContent = "复制全部段落文本"; }, 2000);
   }
 }

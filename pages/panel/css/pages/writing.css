@@ -77,7 +77,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wr-card-meta { flex: none; display: flex; align-items: center; gap: 6px; }
+.wr-card-meta { flex: 0 1 auto; max-width: 58%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; }
 /* 单行裁切：标签区高度恒定，网格行高才定型。
    完整关键词列表在编辑模态中查看（卡片只做浏览）。 */
 .wr-card-tags {

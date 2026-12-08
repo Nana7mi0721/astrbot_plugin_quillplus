@@ -73,7 +73,8 @@ async function backupRestore(input) {
       }
     },
     true,
-    "RESTORE"
+    "恢复",
+    { title: "恢复全量备份", okText: "确认覆盖恢复" }
   );
 }
 

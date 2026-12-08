@@ -6,9 +6,10 @@ import { autoSizeModalTextareas, closeModal, closeScrim, openModal, openScrim, r
 import { enhanceSelects } from "../components/select.js";
 import { syncSidebarBadges, updateBadge } from "../pages/config.js";
 import { _wbFilterQuery } from "../pages/worldbook.js";
+import { BIND_MODE_LABELS } from "../labels.js";
 import { $, $$, b64ToBlob, downloadBlob, esc, fileToB64, withBusy } from "../utils.js";
 
-export { MODE_LABEL, MODE_TONE, _personaRenderToken, applyWBEntryFilter, closeAstrbotImportModal, closeExportModal, closeImportTextModal, deletePersona, filterCheckboxes, filterWBEntries, filteredPersonas, importFromAstrbot, importPersona, importPersonaFromText, loadAstrbotPersonas, loadPersonas, onRagGroupToggle, openAstrbotImportModal, openExportModal, openImportTextModal, openPersonaModal, reapplyWBEntryFilter, renderAstrbotPersonas, renderExtBlock, renderRagExtBlock, runExport, selectAstrbotPersona, setAllExportBooks, setAstrbotStatus, syncRagGroup, toggleExtBig, toggleExtGroup, renderPersonaPage, savePersona, setWBTip, switchPersonaView, syncExtList, updatePersonaStats, wbEntryHit };
+export { MODE_LABEL, MODE_TONE, _personaRenderToken, applyWBEntryFilter, closeAstrbotImportModal, closeExportModal, closeImportTextModal, deletePersona, filterCheckboxes, filterWBEntries, filteredPersonas, importFromAstrbot, importPersona, importPersonaFromText, loadAstrbotPersonas, loadPersonas, onRagGroupToggle, openAstrbotImportModal, openExportModal, openImportTextModal, openPersonaModal, reapplyWBEntryFilter, renderAstrbotPersonas, renderExtBlock, renderRagExtBlock, runExport, selectAstrbotPersona, setAllExportBooks, setAstrbotStatus, syncRagGroup, toggleExportBook, toggleExtBig, toggleExtGroup, renderPersonaPage, savePersona, setWBTip, switchPersonaView, syncExtList, updatePersonaStats, wbEntryHit };
 
 
 
@@ -58,7 +59,7 @@ function filteredPersonas() {
   return S._personas.filter(p => (p.name || "").toLowerCase().includes(S._personaQuery));
 }
 
-const MODE_LABEL = { auto: "全库", custom: "隔离", disabled: "关闭" };
+const MODE_LABEL = BIND_MODE_LABELS;
 const MODE_TONE = { auto: "badge--green", custom: "badge--accent", disabled: "" };
 
 function renderPersonaPage() {
@@ -92,9 +93,9 @@ function renderPersonaPage() {
         <div class="persona-name">${esc(p.name || p.id)}</div>
         ${summary ? `<div class="persona-summary">${esc(summary)}${(p.summary || "").length > 88 ? "…" : ""}</div>` : ""}
         <div class="persona-modes">
-          <span class="badge ${MODE_TONE[wbMode]}" title="世界书：Auto 全库生效 / Custom 仅勾选 / Disabled 不加载">世界书 ${MODE_LABEL[wbMode]}</span>
-          <span class="badge ${MODE_TONE[ragMode]}" title="文档库：Auto 全库检索 / Custom 仅勾选 / Disabled 不检索">文档 ${MODE_LABEL[ragMode]}</span>
-          <span class="badge ${MODE_TONE[wrMode]}" title="素材库：Auto 全局匹配 / Custom 仅勾选分类 / Disabled 不检索">素材 ${MODE_LABEL[wrMode]}</span>
+          <span class="badge ${MODE_TONE[wbMode]}" title="世界书：全库生效 / 仅所选 / 关闭">世界书 ${MODE_LABEL[wbMode]}</span>
+          <span class="badge ${MODE_TONE[ragMode]}" title="文档知识库：全库检索 / 仅所选 / 关闭">文档 ${MODE_LABEL[ragMode]}</span>
+          <span class="badge ${MODE_TONE[wrMode]}" title="写作素材库：全库匹配 / 仅所选分类 / 关闭">素材 ${MODE_LABEL[wrMode]}</span>
         </div>
       </div>
       <div class="persona-actions">
@@ -147,19 +148,37 @@ function switchPersonaView(mode) {
   renderPersonaPage();
 }
 
-/** 三态模式切换时，禁用态置灰并锁定勾选列表。 */
+/** 三态模式切换时，仅「仅所选」模式展示勾选列表；「全库 / 关闭」直接折叠并用状态条说明。 */
 function syncExtList(sys) {
   const modeSel = $(`#pf-${sys}-mode`);
   const list = $(`#pf-${sys}-list`);
   if (!modeSel || !list) return;
   const mode = modeSel.value;
-  const off = mode === "disabled";
-  list.classList.toggle("is-disabled", off);
-  list.style.opacity = "";
-  list.style.pointerEvents = "";
+  const isCustom = mode === "custom";
+  const group = list.closest(".form-group");
+  const searchWrap = group?.querySelector(`label.search:has([data-ext-filter="pf-${sys}-list"])`) ||
+    group?.querySelector(`[data-ext-filter="pf-${sys}-list"]`)?.closest("label.search");
+  if (searchWrap) searchWrap.hidden = !isCustom;
+  list.hidden = !isCustom;
+  list.classList.toggle("is-disabled", !isCustom);
   list.querySelectorAll("input[type='checkbox']").forEach(cb => {
-    cb.disabled = off;
+    cb.disabled = !isCustom;
   });
+  let note = $(`#pf-${sys}-mode-note`);
+  if (!note && list.parentNode) {
+    note = document.createElement("div");
+    note.id = `pf-${sys}-mode-note`;
+    note.className = "ux-ext-mode-note fs-12 t2";
+    list.parentNode.insertBefore(note, list);
+  }
+  if (note) {
+    note.hidden = isCustom;
+    if (!isCustom) {
+      const label = mode === "auto" ? "当前自动使用全部可用内容，无需逐项勾选。" : "已关闭，本角色对话时不加载此项。";
+      const badge = mode === "auto" ? '<span class="badge badge--green">全库</span>' : '<span class="badge badge--off">关闭</span>';
+      note.innerHTML = `${badge}<span>${label}</span>`;
+    }
+  }
 }
 
 function filterCheckboxes(input, listId) {
@@ -230,7 +249,7 @@ const ICON_WARN = '<svg class="icon icon--sm" aria-hidden="true"><use href="#i-w
 
 /** 一篇插件文档的勾选行。 */
 function ragDocLabel(d, bound) {
-  return `<label class="check"><input type="checkbox" class="cb-rag-bind" value="${esc(d.source)}" ${bound.includes(d.source) ? "checked" : ""}><span class="nowrap">${esc(d.source)}</span><span class="ext-doc-meta">${d.chunk_count || 0} 段</span></label>`;
+  return `<label class="check"><input type="checkbox" class="cb-rag-bind" value="${esc(d.source)}" ${bound.includes(d.source) ? "checked" : ""}><span class="nowrap">${esc(d.source)}</span><span class="ext-doc-meta">${d.chunk_count || 0} 个片段</span></label>`;
 }
 
 /** 一个插件分组（name 为空即「未分组」，它没有组勾选框）的子知识库组卡片。 */
@@ -245,7 +264,7 @@ function ragPluginGroupHtml(name, docs, bound) {
     <div class="ext-group-head">
       ${RAG_GROUP_CARET}
       ${head}
-      <span class="ext-group-meta">${docs.length} 个文档 · ${chunks} 个分块${subs ? ` · 已选 ${subs} 篇` : ""}</span>
+      <span class="ext-group-meta">${docs.length} 个文档 · ${chunks} 个片段${subs ? ` · 已选 ${subs} 篇` : ""}</span>
     </div>
     <div class="ext-group-docs" ${name ? "hidden" : ""} data-loaded="1">
       ${docs.length ? docs.map(d => ragDocLabel(d, bound)).join("") : '<div class="fs-13 t3">这个分组还没有文档</div>'}
@@ -273,7 +292,7 @@ function renderRagExtBlock(plugins, groups, kbs, bound, selectHtml, hint, emptyT
     ? kbs.map(k => {
         const whole = bound.includes(k.source);
         const subs = bound.filter(b => b.startsWith(`${k.source}/`)).length;
-        const seg = (k.chunk_count || 0) ? `${k.chunk_count} 个分块` : "空库";
+        const seg = (k.chunk_count || 0) ? `${k.chunk_count} 个片段` : "空库";
         return `<div class="ext-group" data-key="${esc(k.source)}" data-kind="kb">
           <div class="ext-group-head">
             ${RAG_GROUP_CARET}
@@ -295,8 +314,8 @@ function renderRagExtBlock(plugins, groups, kbs, bound, selectHtml, hint, emptyT
   </div>`;
 
   const body = (plugins.length || kbs.length)
-    ? big(RAG_BIG_PLUGIN, "plugin", `${ICON_LAYERS} 插件文档库`, `${plugins.length} 个文档 · ${pChunks} 个分块 · ${groups.length} 个分组`, pluginBody)
-      + big(RAG_BIG_KB, "kb", `${ICON_LINK} AstrBot 兼容`, `${kbs.length} 个库 · ${kbChunks} 个分块`, kbBody)
+    ? big(RAG_BIG_PLUGIN, "plugin", `${ICON_LAYERS} 插件文档库`, `${plugins.length} 个文档 · ${pChunks} 个片段 · ${groups.length} 个分组`, pluginBody)
+      + big(RAG_BIG_KB, "kb", `${ICON_LINK} AstrBot 兼容`, `${kbs.length} 个库 · ${kbChunks} 个片段`, kbBody)
     : `<div class="fs-13 t3">${esc(emptyText)}</div>`;
 
   return `<div class="form-group">
@@ -402,7 +421,7 @@ async function loadExtKbDocs(group) {
     host.innerHTML = docs.length
       ? docs.map(d => {
           const val = `kb:${kbName}/${d.doc_name}`;
-          return `<label class="check"><input type="checkbox" class="cb-rag-bind" value="${esc(val)}" ${bound.includes(val) ? "checked" : ""}><span class="nowrap">${esc(d.doc_name)}</span><span class="ext-doc-meta">${d.chunk_count || 0} 段</span></label>`;
+          return `<label class="check"><input type="checkbox" class="cb-rag-bind" value="${esc(val)}" ${bound.includes(val) ? "checked" : ""}><span class="nowrap">${esc(d.doc_name)}</span><span class="ext-doc-meta">${d.chunk_count || 0} 个片段</span></label>`;
         }).join("")
       : `<div class="fs-13 t3">${data.available === false ? "AstrBot 内置知识库当前不可用" : "这个库还没有文档"}</div>`;
     syncRagGroup(group);
@@ -583,40 +602,36 @@ async function openPersonaModal(personaId) {
         <textarea class="field field--wide" id="pf-first" rows="4" placeholder="切换该角色后自动注入对话历史的第一条">${esc(cp.first_message || "")}</textarea>
       </div>
       <details class="persona-advanced-prompts">
-        <summary>V3 高级提示词槽位（一般无需修改）</summary>
-        <p class="hint persona-advanced-intro">这里兼容 V3 角色卡的底层提示词字段，普通角色卡请留空。人格、场景和对话范例已经足够描述角色；只有导入的 V3 卡明确使用这两个槽位时才需要填写。</p>
-        <div class="form-group">
-          <label for="pf-sysprompt">系统提示（V3 system_prompt）</label>
-          <textarea class="field field--wide" id="pf-sysprompt" rows="5" placeholder="可用 {{original}} 占位符嵌入宿主原文；普通角色卡留空即可">${esc(data.system_prompt || "")}</textarea>
-          <span class="hint">独立于人格正文，位于受限系统层；可用 {{original}} 引用宿主原文，不会覆盖安全与格式规则。</span>
+        <summary>高级提示词槽位（兼容 CCv3 角色卡）</summary>
+        <div class="form-group mt-2">
+          <label for="pf-sysprompt" title="对应角色卡 system_prompt 字段">附加系统提示</label>
+          <textarea class="field field--wide" id="pf-sysprompt" rows="5" placeholder="留空即不附加；可用 {{original}} 引用默认系统提示">${esc(data.system_prompt || "")}</textarea>
         </div>
         <div class="form-group">
-          <label for="pf-phi">历史后置指令（V3 post_history_instructions）</label>
-          <textarea class="field field--wide" id="pf-phi" rows="4" placeholder="作为低权提醒放在近期对话末尾；普通角色卡留空即可">${esc(data.post_history_instructions || "")}</textarea>
-          <span class="hint">放在近期对话尾部、系统提醒之前；适合短句约束，不建议写长设定。</span>
+          <label for="pf-phi" title="对应角色卡 post_history_instructions 字段">对话尾部提醒</label>
+          <textarea class="field field--wide" id="pf-phi" rows="4" placeholder="放在近期对话末尾的短句提醒（留空即不附加）">${esc(data.post_history_instructions || "")}</textarea>
         </div>
       </details>
     </div>
 
     <div class="ptab" id="ptab-ext" role="tabpanel" aria-labelledby="ptabbtn-ext">
       ${renderExtBlock("wb", "世界书", "搜索世界书…", allWbs, boundWb,
-        modeSelect("pf-wb-mode", wbMode, [["auto", "全库激活"], ["custom", "隔离模式"], ["disabled", "完全禁用"]]),
-        "全库激活＝所有世界书生效；隔离模式＝仅勾选的生效；完全禁用＝不加载世界书。", "暂无可用的世界书")}
+        modeSelect("pf-wb-mode", wbMode, [["auto", "全库"], ["custom", "仅所选"], ["disabled", "关闭"]]),
+        "", "暂无可用的世界书")}
       ${renderRagExtBlock(ragDocs, ragGroups, astrbotKbs, boundRag,
-        modeSelect("pf-rag-mode", ragMode, [["auto", "全库检索"], ["custom", "隔离模式"], ["disabled", "完全禁用"]]),
-        "全库检索＝检索插件全部文档与非空内置知识库；隔离模式＝仅检索勾选项；完全禁用＝不检索。勾分组＝该分组的全部文档，勾库＝整库，展开后可只勾其中几篇。分组与上传在本插件「文档知识库」页管理，内置库在 AstrBot 面板管理。",
+        modeSelect("pf-rag-mode", ragMode, [["auto", "全库"], ["custom", "仅所选"], ["disabled", "关闭"]]),
+        "勾选分组或内置库即绑定整组；展开后可单选文档。",
         "暂无已上传文档与可用内置知识库")}
       ${renderExtBlock("wr", "写作素材库", "搜索分类…", cats.categories || [], boundWr,
-        modeSelect("pf-wr-mode", wrMode, [["auto", "全局匹配"], ["custom", "隔离模式"], ["disabled", "完全禁用"]]),
-        "全局匹配＝匹配所有素材；隔离模式＝仅匹配勾选分类；完全禁用＝不检索素材。", "暂无可用的素材分类")}
+        modeSelect("pf-wr-mode", wrMode, [["auto", "全库"], ["custom", "仅所选"], ["disabled", "关闭"]]),
+        "", "暂无可用的素材分类")}
       <div class="form-group">
         <label for="pf-wr-preset">写作风格预设（覆盖全局）</label>
         <select class="field field--wide" id="pf-wr-preset">
-          <option value="inherit" ${!ext.wr_preset_id ? "selected" : ""}>跟随全局（${esc(presetData.global_preset || "未启用")}）</option>
+          <option value="inherit" ${!ext.wr_preset_id ? "selected" : ""}>跟随全局（${esc((presetData.presets || []).find(p => p.id === presetData.global_preset)?.name || presetData.global_preset || "未启用")}）</option>
           <option value="__off__" ${ext.wr_preset_id === "__off__" ? "selected" : ""}>关闭预设</option>
           ${(presetData.presets || []).map(p => `<option value="${esc(p.id)}" ${ext.wr_preset_id === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
         </select>
-        <span class="hint">预设按互斥维度固定注入素材，避免相反文风指令同时出现。</span>
       </div>
     </div>`;
 
@@ -723,15 +738,17 @@ async function savePersona() {
 }
 
 function deletePersona(personaId, btn) {
-  sandboxConfirm(`确定删除角色卡「${personaId}」？此操作不可逆，其头像与世界书绑定将一并清除。`, async () => {
+  const card = (S._personas || []).find(p => p && p.id === personaId);
+  const label = (card && card.name && card.name.trim()) ? card.name.trim() : personaId;
+  sandboxConfirm(`删除角色卡「${label}」后，其头像与知识库绑定将一并清除。`, async () => {
     await withBusy(btn, "", async () => {
       try {
         await apiPost("/persona/delete", { id: personaId });
-        showToast("已删除", "success");
+        showToast(`已删除角色卡「${label}」`, "success");
         loadPersonas();
       } catch (e) { showToast(e.message); }
     });
-  }, true, personaId);
+  }, true, label, { title: "删除角色卡", okText: "删除角色卡" });
 }
 
 /** 导入成功后的统一回执：世界书是本轮导入顺带产生的，必须说一声。
@@ -936,14 +953,24 @@ function onExportBookChange(e) {
   scheduleExportPreview();
 }
 
+function toggleExportBook(bookName) {
+  const state = _exportState;
+  if (!state || !bookName) return;
+  if (!state.expanded) state.expanded = new Set();
+  if (state.expanded.has(bookName)) state.expanded.delete(bookName);
+  else state.expanded.add(bookName);
+  renderExportBooks();
+}
+
 function renderExportBooks() {
   const state = _exportState;
   const host = $("#expBooks");
   if (!state || !host) return;
   if (!state.books.length) {
-    host.innerHTML = '<div class="hint">还没有世界书。角色卡会以「无世界书」导出。</div>';
+    host.innerHTML = '<div class="hint">还没有世界书，将仅导出角色卡本身。</div>';
     return;
   }
+  if (!state.expanded) state.expanded = new Set();
   const q = ($("#expBookSearch").value || "").trim().toLowerCase();
   const html = [];
   for (const wb of state.books) {
@@ -954,17 +981,22 @@ function renderExportBooks() {
     const sel = state.selected.get(wb.name);
     const all = sel === null;
     const partial = sel instanceof Set && sel.size > 0;
-    const expanded = all || partial || !!q;
+    const expanded = state.expanded.has(wb.name) || partial || !!q;
     const rows = hits.map(e => {
       const checked = all || (sel instanceof Set && sel.has(String(e.id)));
       return `<label class="check"><input type="checkbox" data-exp-entry data-book="${esc(wb.name)}" value="${esc(e.id)}"${checked ? " checked" : ""}><span class="nowrap">${esc(e.title || "（无标题）")}</span></label>`;
     }).join("");
     html.push(`<div class="exp-book" data-book="${esc(wb.name)}">
-      <label class="check exp-book-head">
-        <input type="checkbox" data-exp-book="${esc(wb.name)}"${all ? " checked" : ""}${partial ? ' data-indeterminate="1"' : ""}>
-        <span class="exp-book-name">${esc(wb.name)}</span>
-        <span class="t3 fs-12">${entries.length} 条</span>
-      </label>
+      <div class="exp-book-head">
+        <button type="button" class="kb-group-caret" data-action="export-book-toggle" data-book="${esc(wb.name)}" aria-expanded="${expanded ? "true" : "false"}" aria-label="展开或收起条目">
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+        </button>
+        <label class="check grow">
+          <input type="checkbox" data-exp-book="${esc(wb.name)}"${all ? " checked" : ""}${partial ? ' data-indeterminate="1"' : ""}>
+          <span class="exp-book-name">${esc(wb.name)}</span>
+          <span class="t3 fs-12">${entries.length} 条</span>
+        </label>
+      </div>
       <div class="exp-entries"${expanded ? "" : " hidden"}>${rows || '<span class="hint">（无匹配条目）</span>'}</div>
     </div>`);
   }
@@ -972,8 +1004,8 @@ function renderExportBooks() {
   for (const cb of $$("[data-indeterminate]", host)) cb.indeterminate = true;
   const total = state.selected.size;
   $("#expBooksHint").textContent = total
-    ? `已选 ${total} 本世界书；展开后可只挑部分条目。`
-    : "不勾选则只导出角色卡本身。整本勾选按全部条目导出，展开后可只挑部分条目。";
+    ? `已选 ${total} 本世界书，点左侧箭头可按条目微调。`
+    : "不勾选则仅导出角色卡；点左侧箭头可直接挑部分条目。";
 }
 
 function exportBookPayload() {
@@ -1030,7 +1062,7 @@ async function refreshExportPreview() {
     const cbox = $("#expConflicts");
     cbox.hidden = !conflicts.length;
     cbox.innerHTML = conflicts.map(c => `<div>· ${c.type === "same_id"
-      ? `同身份键的「${esc(c.name)}」已存在，导入会覆盖原卡`
+      ? `同 ID 的角色卡「${esc(c.name)}」已存在，再次导入会覆盖原卡`
       : `已有同名角色卡「${esc(c.name)}」，导入后可能重名`}</div>`).join("");
   } catch (e) {
     if (_exportState !== state || epoch !== _exportPreviewEpoch) return;
@@ -1182,15 +1214,15 @@ function renderAstrbotPersonas() {
   const meta = _abMeta || {};
   if (!meta.available) {
     list.innerHTML = "";
-    setAstrbotStatus(meta.reason || "当前 AstrBot 未向插件提供人格管理器，无法读取人格", "warn");
+    setAstrbotStatus(meta.reason || "当前 AstrBot 版本暂不支持读取人格列表", "warn");
     setAstrbotImportEnabled(false);
     return;
   }
   // 摘要模型没配好就别让用户白点一次（后端也会拒，但提示在这里更早）
   if (!meta.provider_ready) {
     setAstrbotStatus(meta.provider_id
-      ? `摘要模型 ${meta.provider_id} 不可用：请到「配置 → RAG 与动态记忆」检查模型提供商`
-      : "尚未配置用于生成摘要的模型：请到「配置 → RAG 与动态记忆」选择模型提供商", "warn");
+      ? `摘要模型不可用（${meta.provider_id}），请到「配置 → RAG 与记忆」重新选择`
+      : "尚未配置摘要模型，请先到「配置 → RAG 与记忆」选择模型", "warn");
   } else {
     setAstrbotStatus("");
   }
@@ -1218,7 +1250,7 @@ function selectAstrbotPersona(pid) {
   // 自己取名（后端在撞名时会加「（导入）」后缀），免得用户先撞一次 400。
   if (nameInput) nameInput.value = item && item.name_taken ? "" : _abSelected;
   if (item && item.name_taken) {
-    setAstrbotStatus(`已有一张同名角色卡「${_abSelected}」：名称留空则由摘要模型起名（若仍然重名会自动加「（导入）」后缀），也可以自己填一个`, "warn");
+    setAstrbotStatus(`与现有角色卡「${_abSelected}」重名：可自定义名称，或留空自动起名。`, "warn");
   } else if (_abMeta && _abMeta.provider_ready) {
     setAstrbotStatus("");
   }

@@ -68,17 +68,25 @@ async function fetchOriginRows() {
   return Array.isArray(data.origins) ? data.origins : [];
 }
 
-function originDisplayName(origin) {
+/* 统一入口显示名（供会话组、后台任务共用）：优先库内可读标签，
+   否则从 UMO 拼接；仅对 UUID 形态截断，避免短测试名撞名。 */
+function originDisplayName(origin, fallback = "未知入口") {
   const explicit = String(origin?.label || "").trim();
   if (explicit) return explicit;
   const umo = String(origin?.umo || origin?.origin_key || "");
   const [platform, kind, ...tail] = umo.split(":");
   const session = tail.join(":");
-  if (!session) return umo || "未知入口";
-  const short = session.startsWith("webchat!")
-    ? session.replace(/!/g, " · ").slice(0, 28)
-    : session.length > 18 ? `${session.slice(0, 10)}…${session.slice(-5)}` : session;
-  return [platform, ORIGIN_KIND_LABELS[kind] || kind, short].filter(Boolean).join(" · ");
+  if (!session) return umo || fallback;
+  let short = session;
+  if (session.startsWith("webchat!")) {
+    const parts = session.split("!");
+    let seg = parts[2] || "";
+    if (seg.length > 12 && seg.slice(8).includes("-")) seg = seg.slice(0, 6);
+    short = parts[2] ? `${parts[1] || ""}#${seg.slice(0, 12)}` : (parts[1] || session);
+  } else if (session.length > 18) {
+    short = `${session.slice(0, 10)}…${session.slice(-5)}`;
+  }
+  return [platform, ORIGIN_KIND_LABELS[kind] || kind, short].filter(Boolean).join(" · ") || umo || fallback;
 }
 
 function fillOriginSelect(select, rows, { placeholder = "选择会话入口…" } = {}) {

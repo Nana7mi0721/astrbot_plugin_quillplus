@@ -20,8 +20,8 @@
 .group-modal-form .group-modal-preview { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-4); }
 .group-modal-form .group-preview,
 #pane-groups .group-preview,
-#groupRecentScrim .group-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; margin: var(--sp-2) 0 0; padding: var(--sp-3); border-radius: var(--r-sm); background: var(--fill-quaternary); color: var(--label-2); font-size: var(--fs-13); line-height: 16px; }
-.group-modal-form .group-preview { max-height: 200px; }
+#groupRecentScrim .group-preview { white-space: normal; overflow-wrap: anywhere; max-height: 260px; overflow: auto; margin: var(--sp-2) 0 0; padding: var(--sp-3); border-radius: var(--r-sm); background: var(--fill-quaternary); color: var(--label-2); font-size: var(--fs-13); line-height: 16px; }
+#groupRecentScrim .group-preview { max-height: 56vh; }
 
 .group-member { padding: var(--sp-2) 0; border-bottom: .5px solid var(--separator); overflow-wrap: anywhere; }
 .group-member:last-child { border-bottom: 0; }

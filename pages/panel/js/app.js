@@ -13,11 +13,11 @@ import { dismissQuickStart, initQuickStart } from "./components/onboarding.js";
 import { closeSelMenus, enhanceSelects } from "./components/select.js";
 import { discardChanges, filterConfig, initConfigNavObserver, loadGlobalSettings, loadHealth, markDirty, probeDecisionModel, saveAllChanges, scrollToSection, setStreamModeAll, switchTab, syncSidebarBadges, toggleConfigAdvanced } from "./pages/config.js";
 import { archiveMemory, changeMemoryPage, createKnowledgePage, deleteEvalCase, deleteMemory, exportChatLogs, exportMemories, importMemories, loadChatLogs, loadEvalCases, loadEvalSnapshots, loadKnowledgePages, loadMemoryBrowser, onMemorySessionChange, pruneMemories, refreshKnowledgePage, restoreMemory, runEval, saveEvalCase, saveKnowledgePinned, summarizeMemory, showMemoryDetail, showMemorySource, switchMemorySub, testMemoryVectorSearch, toggleMemoryPin } from "./pages/memory.js";
-import { closeAstrbotImportModal, closeExportModal, closeImportTextModal, deletePersona, filterCheckboxes, filterWBEntries, importFromAstrbot, importPersona, importPersonaFromText, loadPersonas, onRagGroupToggle, openAstrbotImportModal, openExportModal, openImportTextModal, openPersonaModal, renderPersonaPage, runExport, savePersona, selectAstrbotPersona, setAllExportBooks, switchPersonaView, syncExtList, syncRagGroup, toggleExtBig, toggleExtGroup } from "./pages/persona.js";
-import { reindexRAG, deleteRAGDocument, deleteRAGGroup, loadRAG, loadRAGModelInfo, moveRAGDocument, newRAGGroup, processRAGFiles, renameRAGGroup, setRAGKbEnabled, testRAGSearch, toggleRAGBig, toggleRAGGroup } from "./pages/rag.js";
+import { closeAstrbotImportModal, closeExportModal, closeImportTextModal, deletePersona, filterCheckboxes, filterWBEntries, importFromAstrbot, importPersona, importPersonaFromText, loadPersonas, onRagGroupToggle, openAstrbotImportModal, openExportModal, openImportTextModal, openPersonaModal, renderPersonaPage, runExport, savePersona, selectAstrbotPersona, setAllExportBooks, switchPersonaView, syncExtList, syncRagGroup, toggleExportBook, toggleExtBig, toggleExtGroup } from "./pages/persona.js";
+import { reindexRAG, deleteRAGDocument, deleteRAGGroup, loadRAG, loadRAGModelInfo, moveRAGDocument, newRAGGroup, pickRAGForGroup, processRAGFiles, renameRAGGroup, setRAGKbEnabled, testRAGSearch, toggleRAGBig, toggleRAGGroup } from "./pages/rag.js";
 import { loadTracePage, onTraceSessionChange, refreshTrace, toggleTraceTurn,
          runSimulate, runLint, toggleTraceLive, copyPreviewText } from "./pages/trace.js";
-import { deleteWB, deleteWBEntry, exportWBSt, importWBSt, onWBSearchInput, openWBCreateModal, openWBEntryModal, reloadWB, saveWBCreate, saveWBEntry, setWBOnlyConst, toggleWB } from "./pages/worldbook.js";
+import { deleteWB, deleteWBEntry, exportWBSt, importWBSt, onWBSearchInput, openWBCreateModal, openWBEntryModal, reloadWB, saveWBCreate, saveWBEntry, setWBOnlyConst, toggleWB, toggleWBEntry } from "./pages/worldbook.js";
 import { repairWRSelected, openWRLint, openWRPresetModal, saveWRPreset, _wrSelected, calcPerPage, deleteWREntry, exportWR, goWRPage, importWR, loadWR, loadWRCategories, openWRModal, openWRTestModal, saveWREntry, toggleWREntry, updateWRBatchBar, wrBatchClear, wrBatchDelete, wrBatchToggle, wrState } from "./pages/writing.js";
 import { $, debounce, withBusy } from "./utils.js";
 
@@ -102,6 +102,7 @@ const ACTIONS = {
   "wr-test": () => openWRTestModal(),
   "wr-lint": () => openWRLint(),
   "wr-presets": () => openWRPresetModal(),
+  "wr-lint-edit": (el) => openWRModal(el.dataset.eid),
   "wr-repair-selected": () => repairWRSelected(),
   "wr-export": (el) => exportWR(el),
   "wr-batch-toggle": (el) => wrBatchToggle(el.dataset.value === "1"),
@@ -129,6 +130,7 @@ const ACTIONS = {
   "wb-delete": (el) => deleteWB(el.closest(".wb-item").dataset.wb, el),
   "wb-reload": (el) => reloadWB(el),
   "wb-export-st": () => exportWBSt(),
+  "wb-export-one": (el, e) => { e?.stopPropagation(); exportWBSt(el.closest(".wb-item")?.dataset.wb); },
   "wb-entry-new": (el) => openWBEntryModal(el.closest(".wb-item").dataset.wb, null),
   "wb-entry-edit": (el) => {
     const card = el.closest(".wb-entry");
@@ -149,6 +151,7 @@ const ACTIONS = {
   "export-go": (el) => runExport(el),
   "export-books-all": () => setAllExportBooks(true),
   "export-books-none": () => setAllExportBooks(false),
+  "export-book-toggle": (el) => toggleExportBook(el.dataset.book),
   "persona-delete": (el) => deletePersona(window.__pids[Number(el.dataset.idx)], el),
   "persona-refresh": (el) => withBusy(el, "", loadPersonas),
   "persona-view": (el) => switchPersonaView(el.dataset.value),
@@ -159,6 +162,8 @@ const ACTIONS = {
   // 文档知识库
   "rag-refresh": (el) => withBusy(el, "", () => Promise.all([loadRAG(), loadRAGModelInfo()])),
   "rag-pick": () => $("#ragFile")?.click(),
+  "rag-pick-group": (el) => pickRAGForGroup(el.dataset.value || ""),
+  "rag-config-open": () => { switchTab("config"); setTimeout(() => scrollToSection("sec-rag"), 0); },
   "rag-search": (el) => testRAGSearch(el),
   "rag-reindex": () => reindexRAG(),
   "rag-delete": (el) => deleteRAGDocument(el.dataset.value, el),
@@ -175,6 +180,7 @@ const ACTIONS = {
 
   // 动态记忆
   "mem-page": (el) => changeMemoryPage(el.dataset.value),
+  "mem-open-logs": () => switchMemorySub("logs"),
   "mem-detail": (el) => showMemoryDetail(el.dataset.id),
   "mem-source": (el) => showMemorySource(el.dataset.id),
   "mem-archive": (el) => archiveMemory(el.dataset.id),
@@ -312,6 +318,11 @@ function bindEvents() {
     }
     if (t.matches("[data-wr-toggle]")) {
       toggleWREntry(t.closest(".wr-card").dataset.eid, t.checked, t);
+      return;
+    }
+    if (t.matches("[data-wb-entry-toggle]")) {
+      const card = t.closest(".wb-entry");
+      if (card) toggleWBEntry(card.dataset.wb, card.dataset.eid, t.checked, t);
       return;
     }
     if (t.id === "wrOnlyConst") { wrState.page = 1; loadWR(); return; }

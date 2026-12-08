@@ -75,7 +75,11 @@ async function loadWR(_retried) {
     if (onlyConst) params.set("is_constant", "true");
     const data = await api("/wr/list?" + params.toString());
     const lint=$('[data-action="wr-lint"]');
-    if(lint)lint.textContent=data.repair_pending?`素材体检 · ${data.repair_pending} 条待确认`:"素材体检";
+    if(lint){
+      const badge = data.repair_pending ? ` <span class="badge badge--orange">${data.repair_pending}</span>` : "";
+      lint.innerHTML=`<svg class="icon icon--sm" aria-hidden="true"><use href="#i-shield"/></svg>素材体检${badge}`;
+      lint.title=data.repair_pending?`有 ${data.repair_pending} 条素材待核对确认`:"检查关键词冲突与控制指令";
+    }
     wrState.entries = data.items || [];
     wrState.total = data.total || 0;
     // 页码夹紧：窗口 resize / 筛选 / 删除 / 批量删除都会改变总页数，
@@ -115,12 +119,14 @@ function updateWRStats(data) {
 function renderWRGrid() {
   const grid = $("#wrGrid");
   if (!wrState.entries.length) {
-    grid.innerHTML = renderEmptyState("book", "还没有素材条目", "点击上方「新建条目」创建第一条写作素材",
-      '<button type="button" class="btn btn--filled" data-action="wr-new">新建素材</button>');
+    grid.innerHTML = renderEmptyState("book", "还没有素材条目", "新建一条写作指引，或在工具栏导入素材包。",
+      '<button type="button" class="btn btn--filled" data-action="wr-new">新建条目</button>');
     return;
   }
   grid.innerHTML = wrState.entries.map(e => {
     const eid = esc(e.entry_id);
+    const displayName = esc(e.name || e.entry_id);
+    const enabled = e.enabled !== false;
     const kws = e.keywords || [];
     const shown = kws.slice(0, 6);
     const rest = kws.length - shown.length;
@@ -129,24 +135,25 @@ function renderWRGrid() {
       ? `<div class="wr-card-tags">${shown.map(k => `<span class="tag">${esc(k)}</span>`).join("")}` +
         (rest > 0 ? `<span class="tag t3">+${rest}</span>` : "") + `</div>`
       : "";
-    return `<article class="wr-card${selected ? " is-selected" : ""}" data-eid="${eid}">
+    return `<article class="wr-card${selected ? " is-selected" : ""}${enabled ? "" : " is-disabled"}" data-eid="${eid}">
       <div class="wr-card-head">
         <label class="check" title="选择此条目">
-          <input type="checkbox" data-wr-select ${selected ? "checked" : ""} aria-label="选择 ${esc(e.entry_id)}">
+          <input type="checkbox" data-wr-select ${selected ? "checked" : ""} aria-label="选择 ${displayName}">
         </label>
-        <button type="button" class="wr-card-title" data-action="wr-edit">
-          <div class="wr-card-name">${esc(e.name || e.entry_id)}</div>
-          <div class="wr-card-id">${eid}</div>
+        <button type="button" class="wr-card-title" data-action="wr-edit" title="点击编辑（ID：${eid}）">
+          <div class="wr-card-name">${displayName}</div>
         </button>
         <div class="wr-card-meta">
+          ${e.is_constant ? '<span class="badge badge--const">常驻</span>' : ""}
+          ${enabled ? "" : '<span class="badge badge--off">已停用</span>'}
           <span class="badge badge--${catTone(e.category)}">${esc(e.category || "未分类")}</span>
-          <span class="badge">P${e.priority != null ? e.priority : "-"}</span>
+          <span class="badge" title="注入权重（1–10，越大越优先）">权重 ${e.priority != null ? e.priority : "—"}</span>
         </div>
       </div>
       ${tagsHtml}
       <div class="wr-card-foot">
-        <label class="switch switch--sm" title="启用 / 停用">
-          <input type="checkbox" data-wr-toggle ${e.enabled !== false ? "checked" : ""} aria-label="启用 ${esc(e.entry_id)}">
+        <label class="switch switch--sm" title="${enabled ? "点击停用" : "点击启用"}">
+          <input type="checkbox" data-wr-toggle ${enabled ? "checked" : ""} aria-label="启用 ${displayName}">
           <span class="switch-track"></span>
         </label>
         <div class="wr-actions">
@@ -257,12 +264,14 @@ async function wrBatchDelete() {
 
 // ── 单条增删改 ──
 function deleteWREntry(entryId, btn) {
-  sandboxConfirm(`确定删除「${entryId}」？`, async () => {
+  const cached = wrState.entries.find(e => e.entry_id === entryId);
+  const label = (cached && cached.name) || entryId;
+  sandboxConfirm(`确定删除素材「${label}」？`, async () => {
     await withBusy(btn, "", async () => {
       try {
-        const entry = wrState.entries.find(e => e.entry_id === entryId);
+        const entry = cached || wrState.entries.find(e => e.entry_id === entryId);
         await apiPost("/wr/delete", { entry_id: entryId });
-        showToastWithAction(`已删除 ${entryId}`, "success", "撤销", async () => {
+        showToastWithAction(`已删除「${label}」`, "success", "撤销", async () => {
           if (!entry) { showToast("原条目数据已不可用，无法撤销"); return; }
           try {
             await apiPost("/wr/create", entry);
@@ -273,7 +282,7 @@ function deleteWREntry(entryId, btn) {
         loadWR();
       } catch (e) { showToast(e.message); }
     });
-  }, true);
+  }, true, "", { title: "删除素材条目", okText: "删除" });
 }
 
 async function toggleWREntry(entryId, enabled, cbEl) {
@@ -310,21 +319,17 @@ async function openWRModal(entryId) {
   $("#modalBody").innerHTML = `
     <div class="form-row">
       <div class="form-group flex-2">
-        <label for="wrEid">条目 ID</label>
-        <input class="field" type="text" id="wrEid" value="${esc(data.entry_id || "")}" ${entryId ? "readonly" : ""} placeholder="唯一标识，如 forest_scene">
+        <label for="wrName">名称</label>
+        <input class="field" type="text" id="wrName" value="${esc(data.name || "")}" placeholder="如：林间氛围描写">
       </div>
       <div class="form-group flex-1">
         <label for="wrCat">分类</label>
-        <input class="field" type="text" id="wrCat" value="${esc(data.category || "")}" placeholder="如 场景">
+        <input class="field" type="text" id="wrCat" value="${esc(data.category || "")}" placeholder="如：场景">
       </div>
     </div>
     <div class="form-row">
       <div class="form-group">
-        <label for="wrName">名称（可选）</label>
-        <input class="field" type="text" id="wrName" value="${esc(data.name || "")}">
-      </div>
-      <div class="form-group">
-        <label for="wrPrio">权重</label>
+        <label for="wrPrio">权重（1–10，越大越优先）</label>
         <div class="slider">
           <input type="range" id="wrPrio" min="1" max="10" value="${data.priority || 5}">
           <span class="slider-value" id="wrPrioVal">${data.priority || 5}</span>
@@ -332,26 +337,37 @@ async function openWRModal(entryId) {
       </div>
     </div>
     <div class="form-group">
-      <div class="cfg-field-label">关键词（命中后注入）</div>
+      <div class="cfg-field-label">触发关键词</div>
       <div id="wrTagHost"></div>
     </div>
     <div class="form-group">
-      <label for="wrContent">内容</label>
+      <label for="wrContent">正文指引</label>
       <textarea class="field field--wide" id="wrContent" rows="6">${esc(data.content || "")}</textarea>
     </div>
-    <div class="row-wrap">
-      <label class="check"><input type="checkbox" id="wrConst" ${data.is_constant ? "checked" : ""}><span>常驻（无需关键词）</span></label>
+    <div class="row-wrap mb-3">
+      <label class="check"><input type="checkbox" id="wrConst" ${data.is_constant ? "checked" : ""}><span>常驻（每轮自动注入）</span></label>
       <label class="check"><input type="checkbox" id="wrEnabled" ${data.enabled !== false ? "checked" : ""}><span>启用</span></label>
-    </div>`;
+    </div>
+    <details class="advanced-field">
+      <summary>高级：自定义条目 ID${entryId ? `（${esc(data.entry_id)}）` : "（留空自动生成）"}</summary>
+      <input class="field field--wide" type="text" id="wrEid" value="${esc(data.entry_id || "")}" ${entryId ? "readonly" : ""} placeholder="留空自动生成唯一标识">
+    </details>`;
   // 表单 id 与页面搜索框 id 撞名（wrCat），此处用局部查询避免误伤
   $("#modalBody #wrCat").value = data.category || "";
+  const prioInput = $("#wrPrio");
+  if (prioInput) prioInput.addEventListener("input", () => {
+    const out = $("#wrPrioVal");
+    if (out) out.textContent = prioInput.value;
+  });
+  const saveBtn = $("#modalSaveBtn");
+  if (saveBtn) { saveBtn.hidden = false; saveBtn.disabled = false; saveBtn.textContent = "保存"; }
   openModal();
   autoSizeModalTextareas($("#modalBody"));
   setTimeout(() => { S._wrTagInput = createTagInput("wrTagHost", data.keywords || [], "输入后回车添加关键词"); }, 40);
 }
 
 async function saveWREntry() {
-  const entry_id = $("#wrEid")?.value.trim() || "";
+  let entry_id = $("#wrEid")?.value.trim() || "";
   const category = $("#modalBody #wrCat")?.value.trim() || "";
   const name = $("#wrName")?.value.trim() || undefined;
   const content = $("#wrContent")?.value.trim() || "";
@@ -359,7 +375,11 @@ async function saveWREntry() {
   const is_constant = !!$("#wrConst")?.checked;
   const enabled = $("#wrEnabled")?.checked !== false;
   const keywords = S._wrTagInput ? S._wrTagInput.getTags() : [];
-  if (!entry_id || !category || !content) { showToast("请填写条目 ID、分类和内容", "warning"); return; }
+  if (!category || !content) { showToast("请填写分类和正文指引", "warning"); return; }
+  if (!entry_id && S._modalMode === "create") {
+    entry_id = `wr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+  if (!entry_id) { showToast("条目 ID 不能为空", "warning"); return; }
   try {
     const body = { entry_id, category, name, keywords, content, priority, is_constant, enabled };
     if (S._modalMode === "create") { await apiPost("/wr/create", body); showToast("条目已创建", "success"); }
@@ -390,7 +410,7 @@ async function importWR(input) {
       const entries = data.entries || (data.data && data.data.entries) ||
         (Array.isArray(data) ? data : (data.data ? [data.data] : [data]));
       if (!entries || !entries.length || typeof entries[0] !== "object" || !entries[0].content) {
-        throw new Error("JSON 格式不正确：缺少有效条目（必须含 content 字段）");
+        throw new Error("文件格式不支持：未找到包含正文的有效素材条目");
       }
       entries.forEach((e, i) => { if (!e.entry_id) e.entry_id = `import_${Date.now()}_${i}`; });
       const res = await apiPost("/wr/import", { entries });
@@ -428,9 +448,10 @@ function renderWRPresetBody() {
   const presets = data.presets || [];
   const dims = data.dimensions || [];
   const dimLabel = Object.fromEntries(dims.map(d => [d.id, d.label]));
+  const nameById = Object.fromEntries((wrState.entries || []).map(e => [e.entry_id, e.name || e.entry_id]));
   const row = (id, name, desc, choices) => {
     const pick = choices
-      ? `<div class="fs-12 t3 mt-1">${Object.entries(choices).map(([dim, eid]) => `${esc(dimLabel[dim] || dim)}：${esc(eid)}`).join(" · ")}</div>`
+      ? `<div class="row-wrap mt-1">${Object.entries(choices).map(([dim, eid]) => `<span class="badge" title="${esc(eid)}">${esc(dimLabel[dim] || dim)}：${esc(data.entry_names?.[eid] || nameById[eid] || eid)}</span>`).join("")}</div>`
       : "";
     return `<label class="check" style="align-items:flex-start;gap:var(--sp-2);padding:var(--sp-2) 0;border-bottom:1px solid var(--separator)">
       <input type="radio" name="wr-preset-choice" value="${esc(id)}" ${current === id ? "checked" : ""} class="mt-1">
@@ -442,10 +463,10 @@ function renderWRPresetBody() {
     </label>`;
   };
   const loadErr = data.load_error
-    ? `<div class="note note--warn">预设文件读取失败：${esc(data.load_error)}（当前按未启用处理）</div>`
+    ? `<div class="note note--warn">预设读取失败：${esc(data.load_error)}</div>`
     : "";
   $("#modalBody").innerHTML = `
-    <p class="hint">同一维度只注入一条素材，避免相反文风指令同时出现。启用后，同维度其余素材不再参与常驻与关键词匹配。此选择全局生效；角色卡可在「角色卡 → 高级扩展」单独覆盖。</p>
+    <div class="row-wrap mb-2 fs-12 t2"><span class="badge badge--accent">全局生效</span><span>每个文风维度仅注入一条，避免指令冲突；可在角色卡「高级扩展」单独覆盖。</span></div>
     ${loadErr}
     <div class="scroll-y" style="max-height:52vh">
       ${row("", "关闭预设（仅按关键词匹配素材）", "不固定任何文风维度", null)}
@@ -493,16 +514,25 @@ function openWRTestModal() {
     try {
       const res = await apiPost("/wr/test", { text });
       const items = (res && res.results) || [];
+      const maxScore = Math.max(1, ...items.map(r => Number(r.match_score) || 0));
       box.innerHTML = items.length
-        ? items.map((r, i) => `<div class="result-card">
-            <div class="result-head">
-              <span class="result-rank">${i + 1}</span>
-              <span class="result-source">${esc(r.name || "?")}</span>
-              <span class="result-score">匹配度 ${(r.match_score || 0).toFixed(2)}</span>
-            </div>
-            <div class="result-body">${esc(r.keywords || "—")}</div>
-          </div>`).join("")
-        : '<div class="fs-13 t3">未匹配到任何条目</div>';
+        ? items.map((r, i) => {
+            const sc = Number(r.match_score) || 0;
+            const pct = Math.min(100, Math.round((sc / maxScore) * 100));
+            const kws = Array.isArray(r.keywords) ? r.keywords : String(r.keywords || "").split(/[,，、\s]+/).filter(Boolean);
+            const kwHtml = kws.length
+              ? `<div class="row-wrap mt-1">${kws.map(k => `<span class="tag">${esc(k)}</span>`).join("")}</div>`
+              : '<span class="fs-12 t3">—</span>';
+            return `<div class="result-card">
+              <div class="result-head">
+                <span class="result-rank">${i + 1}</span>
+                <span class="result-source">${esc(r.name || "未命名")}</span>
+                <div class="ux-prog" title="匹配得分 ${sc.toFixed(2)}"><span class="ux-prog-track"><i class="is-good" style="width:${pct}%"></i></span><span class="ux-prog-label">${sc.toFixed(2)}</span></div>
+              </div>
+              <div class="result-body">${kwHtml}</div>
+            </div>`;
+          }).join("")
+        : '<div class="fs-13 t3 tc p-3">未匹配到任何条目</div>';
     } catch (e) {
       box.innerHTML = `<div class="fs-13 t-danger">匹配失败：${esc(e.message)}</div>`;
     } finally { okBtn.disabled = false; }
@@ -528,13 +558,24 @@ async function openWRLint() {
     const data=await api("/wr/lint");
     if(epoch!==wrLintEpoch||!scrim.classList.contains("is-open")||S._modalMode!=="wr-lint")return;
     wrLintRows=data.repair_candidates||[];
-    const labels={broad_keyword:"关键词过宽，自动匹配忽略",duplicate_keyword:"关键词重复",empty_effective_keys:"没有有效自动匹配词",control_instruction:"包含流程指令，请核对是否应禁用"};
-    $("#modalBody").innerHTML=`<p class="hint">检查自动匹配过宽与控制指令；自定义条目保留，由你核对后编辑。共 ${esc(data.entries)} 条；自动修正仅匹配已核对的原样种子，其他历史版本需自行确认。</p>
-      <h3>流程素材待确认（${wrLintRows.length}）</h3>
-      <p>仅凭条目标识无法判断是否由你改写。请先核对正文，勾选后只停用所选条目并取消常驻；先保存库备份，保留正文、关键词和命中次数。默认不选择任何条目。</p>
-      ${wrLintRows.map((r,i)=>`<div class="result-card"><label class="check"><input type="checkbox" name="wr-repair-choice" value="${i}"><span>${esc(r.name)} · ${esc(r.entry_id)}（${r.enabled?"已启用":"已停用"}${r.is_constant?" · 常驻":""}）</span></label><p class="hint">${esc(r.reasons.join("；"))}</p><details><summary>核对正文（共 ${r.content_chars} 字，预览最多1200字）</summary><p class="result-body">${esc(r.preview)}</p></details></div>`).join("")||'<p>没有待确认的流程素材。</p>'}
-      <div class="toolbar"><button type="button" class="btn btn--destructive-tinted" data-action="wr-repair-selected" ${!wrLintRows.length||wrRepairFlight?"disabled":""}>备份并停用所选…</button><button type="button" class="btn btn--gray" data-action="wr-lint">重新体检</button></div>
-      <h3>匹配与内容检查</h3><div class="table-wrap"><table class="data"><thead><tr><th>条目</th><th>问题</th><th>状态</th></tr></thead><tbody>${data.issues.map(x=>`<tr><td>${esc(x.entry_id)}</td><td>${esc(labels[x.code]||x.code)} ${esc(x.keyword||"")}</td><td>${x.enabled?"已启用":"已禁用"}</td></tr>`).join("")||'<tr><td colspan="3">未发现问题</td></tr>'}</tbody></table></div>`;
+    const labels={broad_keyword:"关键词过宽",duplicate_keyword:"关键词重复",empty_effective_keys:"无有效触发词",control_instruction:"含流程控制指令"};
+    const nameById = Object.fromEntries((wrState.entries || []).map(e => [e.entry_id, e.name || e.entry_id]));
+    const summaryStrip = `<div class="row-wrap mb-3 fs-12"><span class="badge">已扫 ${esc(data.entries)} 条</span><span class="badge ${wrLintRows.length ? "badge--orange" : "badge--green"}">${wrLintRows.length} 条待确认</span><span class="badge ${(data.issues||[]).length ? "badge--yellow" : "badge--green"}">${(data.issues||[]).length} 项提示</span></div>`;
+    $("#modalBody").innerHTML=`${summaryStrip}
+      <h3 class="mb-2">待核对的流程素材</h3>
+      ${wrLintRows.length ? '<div class="note mb-2"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><span>默认不勾选。确认后将<b>自动备份</b>，仅停用并取消常驻，<b>保留正文、关键词与命中次数</b>。</span></div>' : ""}
+      ${wrLintRows.map((r,i)=>`<div class="result-card">
+        <div class="row-wrap between">
+          <label class="check grow"><input type="checkbox" name="wr-repair-choice" value="${i}"><span class="fw-600" title="${esc(r.entry_id)}">${esc(r.name || r.entry_id)}</span></label>
+          <span class="badge ${r.enabled ? "badge--green" : "badge--off"}">${r.enabled ? "已启用" : "已停用"}</span>
+          ${r.is_constant ? '<span class="badge badge--const">常驻</span>' : ""}
+        </div>
+        <div class="fs-12 t2 mt-1">${esc(r.reasons.join("；"))}</div>
+        <details class="advanced-field mt-2"><summary>核对正文（${r.content_chars} 字）</summary><p class="result-body">${esc(r.preview)}</p></details>
+      </div>`).join("")||'<p class="fs-13 t3 mb-3">没有待确认的流程素材。</p>'}
+      <div class="toolbar mb-4"><button type="button" class="btn btn--destructive-tinted" data-action="wr-repair-selected" ${!wrLintRows.length||wrRepairFlight?"disabled":""}>备份并停用所选…</button><button type="button" class="btn btn--gray" data-action="wr-lint">重新体检</button></div>
+      <h3 class="mb-2">匹配与内容检查</h3>
+      <div class="table-wrap"><table class="data"><thead><tr><th>条目</th><th>问题</th><th>状态</th><th style="width:68px">操作</th></tr></thead><tbody>${(data.issues||[]).map(x=>`<tr><td title="${esc(x.entry_id)}">${esc(x.name || nameById[x.entry_id] || x.entry_id)}</td><td><span class="badge badge--yellow">${esc(labels[x.code]||x.code)}</span>${x.keyword ? ` <span class="tag">${esc(x.keyword)}</span>` : ""}</td><td><span class="badge ${x.enabled ? "badge--green" : "badge--off"}">${x.enabled ? "已启用" : "已停用"}</span></td><td><button type="button" class="btn btn--sm btn--gray" data-action="wr-lint-edit" data-eid="${esc(x.entry_id)}">编辑</button></td></tr>`).join("")||'<tr><td colspan="4" class="t3 tc">未发现问题</td></tr>'}</tbody></table></div>`;
   } catch(error) { if(epoch===wrLintEpoch&&scrim.classList.contains("is-open")&&S._modalMode==="wr-lint")$("#modalBody").textContent="检查失败："+error.message; }
 }
 
@@ -543,17 +584,16 @@ async function repairWRSelected() {
   const epoch=wrLintEpoch;
   const rows=Array.from(document.querySelectorAll('input[name="wr-repair-choice"]:checked')).map(e=>wrLintRows[Number(e.value)]).filter(Boolean);
   if(!rows.length){showToast("请先核对正文并勾选待停用条目","warning");return;}
-  sandboxConfirm(`确认备份素材库并停用所选 ${rows.length} 条素材？同时取消所选条目的常驻。正文、关键词与命中计数保留，未选条目不变。`,async()=>{
+  sandboxConfirm(`将先备份素材库，再停用所选 ${rows.length} 条并取消常驻；正文、关键词与命中计数均保留。`,async()=>{
     if(wrRepairFlight||epoch!==wrLintEpoch||S._modalMode!=="wr-lint"||!$("#scrim").classList.contains("is-open"))return;
     wrRepairFlight=true;
     const button=$('[data-action="wr-repair-selected"]');if(button)button.disabled=true;
     try{
       const result=await apiPost("/wr/repair",{confirm:"DISABLE_CONTROL_MATERIALS",selections:rows.map(r=>({entry_id:r.entry_id,fingerprint:r.fingerprint}))});
-      showToast(`已备份并停用 ${result.updated} 条素材，正文与计数保留。备份：${result.backup}`,"success");
+      showToast(`已备份并停用 ${result.updated} 条素材`, "success");
       await loadWR();
       if(epoch===wrLintEpoch&&S._modalMode==="wr-lint"&&$("#scrim").classList.contains("is-open"))await openWRLint();
     }catch(error){showToast(error.message);}
     finally{wrRepairFlight=false;const current=$('[data-action="wr-repair-selected"]');if(current)current.disabled=!wrLintRows.length;}
-  },true);
-  $("#alertOk").textContent="备份并停用";
+  },true,"",{title:"备份并停用所选素材",okText:"备份并停用"});
 }

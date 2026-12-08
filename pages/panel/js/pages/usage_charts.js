@@ -20,7 +20,8 @@ export function mountTrend(host, rows, metric, bucket) {
       root.append(svg('line',{x1:left,x2:width-right,y1:y,y2:y,class:'usage-grid'}));
       const text=svg('text',{x:left-8,y:y+4,'text-anchor':'end',class:'usage-axis'});const value=peak*(1-i/4);text.textContent=metric==='cost'&&value>0&&value<1?value.toPrecision(2):compact(value);root.append(text);
     }
-    const tip=document.createElement('p');tip.className='usage-tip';tip.setAttribute('role','status');tip.textContent='聚焦、轻点或悬停日期查看完整数值。';
+    const tip=document.createElement('p');tip.className='usage-tip';tip.setAttribute('role','status');
+    let defaultLabel='悬停或点选日期查看详情';
     const every=Math.max(1,Math.ceil(rows.length/Math.max(2,plotW/78)));
     rows.forEach((row,i)=>{
       const x=left+i*slot;
@@ -30,13 +31,15 @@ export function mountTrend(host, rows, metric, bucket) {
         else root.append(svg('circle',{cx,cy:top+plotH,r:2,class:value==null?'usage-unknown':'usage-input'}));
       });
       if(i%every===0 || rows.length===1){const text=svg('text',{x:x+slot/2,y:height-8,'text-anchor':'middle',class:'usage-axis'});text.textContent=row.day.slice(5);root.append(text);}
-      const label=row.noRecords?`${row.day} UTC：本次查询无记录`:`${row.day} UTC：`+fields.map(f=>`${f==='input_total'?'输入':f==='output'?'输出':f==='calls'?'调用':costLabel(bucket)} ${(f==='cost'?String(valueOf(row,f,bucket)??'无金额记录'):fmt(valueOf(row,f,bucket)))}${['input_total','output'].includes(f)?`（${row.field_coverage?.[f]||0}/${row.calls} 次）`:''}`).join('；');
+      const label=row.noRecords?`${row.day}（UTC）：无记录`:`${row.day}（UTC）：`+fields.map(f=>`${f==='input_total'?'输入':f==='output'?'输出':f==='calls'?'调用':costLabel(bucket)} ${(f==='cost'?String(valueOf(row,f,bucket)??'未报告'):fmt(valueOf(row,f,bucket)))}${['input_total','output'].includes(f)?`（${row.field_coverage?.[f]||0}/${row.calls} 次）`:''}`).join(' · ');
+      if(!row.noRecords)defaultLabel=`最近 · ${label}`;
       const hit=svg('rect',{x,y:top,width:slot,height:plotH+5,fill:'transparent',tabindex:'0',role:'button','aria-label':label,'data-day':row.day,class:'usage-hit'});
       const show=()=>{tip.textContent=label;};
       hit.addEventListener('pointerenter',show);hit.addEventListener('focus',show);hit.addEventListener('click',show);
-      hit.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();show();}if(e.key==='Escape')tip.textContent='聚焦、轻点或悬停日期查看完整数值。';});
+      hit.addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();show();}if(e.key==='Escape')tip.textContent=defaultLabel;});
       root.append(hit);
     });
+    tip.textContent=defaultLabel;
     host.append(root,tip);
     if(focused)Array.from(host.querySelectorAll('[data-day]')).find(e=>e.dataset.day===focused)?.focus({preventScroll:true});
   };

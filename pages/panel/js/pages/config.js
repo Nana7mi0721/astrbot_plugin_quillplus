@@ -171,11 +171,11 @@ function fillProviderSelect(sel, items, emptyLabel) {
 function applySettings(providers, cfg) {
   S._applyingSettings = true;
   S._rawConfig = cfg || {};
-  fillProviderSelect($("#c-rag-emb"), providers.embedding, "（默认本地模型 bge-small）");
-  fillProviderSelect($("#c-rag-rerank"), providers.rerank, "（不使用重排）");
-  fillProviderSelect($("#c-rag-llm"), providers.llm, "（退化为文本截断）");
-  fillProviderSelect($("#c-sb-llm"), providers.llm, "（回退到 RAG 摘要模型）");
-  fillProviderSelect($("#c-compression-provider-id"), providers.llm, "（默认主模型）");
+  fillProviderSelect($("#c-rag-emb"), providers.embedding, "默认本地向量模型");
+  fillProviderSelect($("#c-rag-rerank"), providers.rerank, "不使用重排");
+  fillProviderSelect($("#c-rag-llm"), providers.llm, "按长度截断（不调用模型）");
+  fillProviderSelect($("#c-sb-llm"), providers.llm, "沿用记忆摘要模型");
+  fillProviderSelect($("#c-compression-provider-id"), providers.llm, "沿用主回复模型");
 
   CFG_FIELDS.forEach(([group, key, sel, kind]) => {
     const el = $(sel);
@@ -250,9 +250,14 @@ async function setStreamModeAll(mode, btn) {
 
 /** 标记有未保存更改（显示底部操作条）。 */
 function syncCachePosition() {
-  const stable = $("#c-cache-enabled")?.checked;
+  const stable = !!$("#c-cache-enabled")?.checked;
   const position = $("#c-wb-pos");
-  if (position) { position.disabled = !!stable; position.title = stable ? "稳定布局已开启，此项不生效" : ""; }
+  if (position) {
+    position.disabled = stable;
+    position.title = stable ? "稳定布局开启时自动决定位置" : "";
+  }
+  const lock = $("#c-wb-pos-lock");
+  if (lock) lock.hidden = !stable;
 }
 
 function markDirty() {
@@ -327,7 +332,14 @@ async function saveAllChanges(btn) {
       } catch (e) {
         console.warn("[Quill] 保存已成功，但回读配置失败：", e);
       }
-      showToast(`已保存 ${updates.length} 项配置（部分设置需重启对话生效）`, "success");
+      const needsReload = updates.some(u =>
+        u.group === "rag" && ["embedding_provider_id", "enable_local_embedding", "rerank_provider_id"].includes(u.key));
+      showToast(
+        needsReload
+          ? `已保存 ${updates.length} 项配置，向量模型变更可能需要重建索引`
+          : `已保存 ${updates.length} 项配置，已生效`,
+        "success"
+      );
       clearDirty();
     } catch (e) {
       showToast("保存失败：" + e.message);
@@ -401,7 +413,7 @@ async function probeDecisionModel(el) {
       `</div>` +
       `<span class="hint">${esc(hint)}</span>` +
       keyHint +
-      (d.detail ? `<div class="note mono fs-12 mt-2 scroll-x">${esc(d.detail)}</div>` : "");
+      (d.detail ? `<details class="advanced-field mt-2"><summary>查看技术详情</summary><pre class="mono fs-12 scroll-x ux-raw-pre">${esc(d.detail)}</pre></details>` : "");
   });
 }
 
@@ -423,7 +435,7 @@ async function loadHealth() {
     const ix = info && info.wr_index;
     if (ix && ix.fts_ok === false) {
       set("#health-wr-index", "降级");
-      set("#health-wr-index-detail", "全表扫描");
+      set("#health-wr-index-detail", "检索变慢");
       tone($("#health-wr-index"), 0);
     } else if (ix && ix.fts_ok === true) {
       set("#health-wr-index", "正常");
@@ -437,8 +449,8 @@ async function loadHealth() {
 
     const h = info && info.health;
     if (!h) {
-      set("#health-rag-rate", "N/A");
-      set("#health-status-rate", "N/A");
+      set("#health-rag-rate", "—");
+      set("#health-status-rate", "—");
       return;
     }
     const ragRate = h.rag && h.rag.rate;
@@ -451,9 +463,9 @@ async function loadHealth() {
     set("#health-status-detail", `${(h.status_bar && h.status_bar.success) || 0} / ${(h.status_bar && h.status_bar.total) || 0}`);
     tone($("#health-status-rate"), stRate);
   } catch (e) {
-    set("#health-rag-rate", "N/A");
-    set("#health-status-rate", "N/A");
-    set("#health-wr-index", "N/A");
+    set("#health-rag-rate", "—");
+    set("#health-status-rate", "—");
+    set("#health-wr-index", "—");
     set("#health-wr-index-detail", "—");
   }
 }
@@ -466,7 +478,9 @@ function toggleConfigAdvanced() {
   const button = $("#pane-config [data-action='config-advanced-toggle']");
   if (button) {
     button.setAttribute("aria-pressed", String(configAdvancedOpen));
-    button.title = configAdvancedOpen ? "隐藏高级参数" : "显示高级参数";
+    button.classList.toggle("is-active", configAdvancedOpen);
+    button.title = configAdvancedOpen ? "收起高级参数" : "显示高级参数";
+    button.innerHTML = `<svg class="icon icon--sm" aria-hidden="true"><use href="#i-gear"/></svg>${configAdvancedOpen ? "收起高级参数" : "高级参数"}`;
   }
   filterConfig($("#configSearchInput")?.value || "");
 }

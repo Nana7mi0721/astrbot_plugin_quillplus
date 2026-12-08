@@ -1,14 +1,14 @@
 /* pages/rag.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "../state.js";
 import { api, apiPost } from "../api.js";
-import { sandboxConfirm, sandboxPrompt, showErrorDetail, showToast } from "../components/feedback.js";
+import { sandboxConfirm, sandboxPrompt, showErrorDetail, showToast, showToastWithAction } from "../components/feedback.js";
 import { renderEmptyState } from "../components/modal.js";
 import { enhanceSelects } from "../components/select.js";
-import { loadGlobalSettings, updateBadge } from "../pages/config.js";
+import { loadGlobalSettings, switchTab, updateBadge } from "../pages/config.js";
 import { $, $$, esc, fileToB64, withBusy } from "../utils.js";
 
 export { reindexRAG, deleteRAGDocument, deleteRAGGroup, getRAGConfig, loadRAG, loadRAGModelInfo, moveRAGDocument,
-         newRAGGroup, processRAGFiles, providerRows, renameRAGGroup, setRAGKbEnabled, testRAGSearch,
+         newRAGGroup, pickRAGForGroup, processRAGFiles, providerRows, renameRAGGroup, setRAGKbEnabled, testRAGSearch,
          toggleRAGBig, toggleRAGGroup };
 
 /* 二级结构：两个「大组」——插件文档库（可写）与 AstrBot 兼容（只读）。
@@ -125,7 +125,7 @@ function pluginDocRow(d) {
   return `<div class="doc-row">
         <div class="grow">
           <div class="doc-name">${esc(d.source)}</div>
-          <div class="doc-meta">${d.chunk_count || 0} 个分块</div>
+          <div class="doc-meta">${d.chunk_count || 0} 个片段</div>
         </div>
         <!-- 与「模型选择」同款自绘下拉：原生 select 只作值存储，外观见 .sel-wrap -->
         <select class="field doc-group-select w-150" data-source="${esc(d.source)}" aria-label="移动到分组" title="移动到分组">
@@ -141,7 +141,7 @@ function kbDocRow(d) {
   return `<div class="doc-row">
         <div class="grow">
           <div class="doc-name">${esc(d.doc_name)}</div>
-          <div class="doc-meta">${d.chunk_count || 0} 个分块${size}</div>
+          <div class="doc-meta">${d.chunk_count || 0} 个片段${size}</div>
         </div>
         <span class="badge">只读</span>
       </div>`;
@@ -150,7 +150,27 @@ function kbDocRow(d) {
 /** 插件文档库大组：自定义分组 + 未分组，可建组/改名/删组/移动文档/上传。 */
 function pluginBigHtml(docs, groups, index = null) {
   const chunks = docs.reduce((s, d) => s + (d.chunk_count || 0), 0);
-  const indexInfo=index?`${Number(index.faiss_vectors||0)} 条真实向量 · ${Number(index.pending_chunks||0)} 段待重建${index.dim_mismatch?" · 维度不一致":""}${chunks&&!index.available?" · 当前索引不可检索":""}`:"本地索引状态不可用，请检查存储";
+  const pending = Number(index?.pending_chunks || 0);
+  const vectors = Number(index?.faiss_vectors || 0);
+  const dimBad = !!index?.dim_mismatch;
+  const unavail = !!chunks && index && !index.available;
+  const needsReindex = dimBad || unavail || pending > 0;
+  let alertHtml = "";
+  if (!index) {
+    alertHtml = '<div class="note note--warn mb-3"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>本地向量索引状态暂不可读，请检查存储状态。</span></div>';
+  } else if (dimBad || unavail) {
+    const reason = dimBad ? "向量模型已切换，当前索引维度不匹配，无法检索。" : "当前向量索引不可用，文档暂时无法被检索。";
+    alertHtml = `<div class="note note--danger mb-3"><svg class="icon" aria-hidden="true"><use href="#i-x-circle"/></svg><span>${reason}请点击「重建索引」恢复。</span></div>`;
+  } else if (pending > 0) {
+    alertHtml = `<div class="note note--warn mb-3"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>有 <b>${pending}</b> 个片段尚未生成向量，点击「重建索引」后即可参与检索。</span></div>`;
+  }
+  const indexBadge = index
+    ? (dimBad || unavail
+      ? ' <span class="badge badge--red">需重建索引</span>'
+      : pending > 0
+        ? ` <span class="badge badge--orange">${pending} 待重建</span>`
+        : '')
+    : '';
   const byGroup = new Map(groups.map(g => [g, []]));
   const ungrouped = [];
   docs.forEach(d => {
@@ -161,25 +181,30 @@ function pluginBigHtml(docs, groups, index = null) {
   const groupBody = groups.map(g => docGroupHtml(g, byGroup.get(g) || []))
     .concat([ungroupedHtml(ungrouped)]).join("");
   const emptyBody = docs.length ? "" : renderEmptyState("doc", "还没有文档",
-    "选择文件上传，处理完成后即可用于知识库检索和角色卡绑定",
-    '<button type="button" class="btn btn--filled" data-action="rag-pick">选择文件上传</button>');
-  const body = docs.length ? groupBody : emptyBody + (groups.length ? groupBody : "");
-  const target = `<select id="ragUploadTarget" class="field w-150" aria-label="上传到分组" title="上传到分组">
-      <option value="">未分组</option>
-      ${groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("")}
-    </select>`;
+    "上传 .txt / .md / .pdf 文档后即可用于检索和角色卡绑定。",
+    '<button type="button" class="btn btn--filled" data-action="rag-pick">上传文档</button>');
+  const body = alertHtml + (docs.length ? groupBody : emptyBody + (groups.length ? groupBody : ""));
+  const reindexCls = needsReindex ? "btn--filled" : "btn--gray";
   return bigHtml({
     key: PLUGIN_BIG, kind: "plugin", icon: ICON_LAYERS,
     title: "插件文档库",
-    badge: ' <span class="badge badge--accent">本插件</span>',
-    desc: "上传到本插件的文档，共用插件自己的向量库与嵌入模型；分组只是归类，检索预算仍是全局的",
-    metaHtml: `${docs.length} 个文档 · ${chunks} 个分块 · ${groups.length} 个分组 · ${indexInfo}`,
-    actions: `<button type="button" class="btn btn--sm btn--gray" data-action="rag-reindex" ${chunks?"":"disabled"}>重建向量</button><button type="button" class="btn btn--sm btn--gray" data-action="rag-group-new">新建分组</button>
-      ${target}
-      <button type="button" class="btn btn--sm" data-action="rag-pick">上传</button>`,
+    badge: ` <span class="badge badge--accent">本插件</span>${indexBadge}`,
+    desc: "",
+    metaHtml: `${docs.length} 篇文档 · ${chunks} 个片段 · ${index ? `${vectors} 条向量` : "索引未就绪"} · ${groups.length} 个分组`,
+    actions: `<button type="button" class="btn btn--sm ${reindexCls}" data-action="rag-reindex" ${chunks?"":"disabled"}>重建索引</button><button type="button" class="btn btn--sm btn--gray" data-action="rag-group-new">新建分组</button>`,
     bodyHtml: body,
     expanded: isBigExpanded(PLUGIN_BIG, true),
   });
+}
+
+function pickRAGForGroup(groupName) {
+  const sel = $("#ragUploadTarget");
+  if (sel) {
+    sel.value = groupName || "";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    if (sel._selApi?.sync) sel._selApi.sync();
+  }
+  $("#ragFile")?.click();
 }
 
 /** 插件自定义分组（子知识库）：可改名/删除，组内文档可移动。 */
@@ -191,10 +216,13 @@ function docGroupHtml(name, docs) {
     title: name,
     badge: "",
     desc: "",
-    metaHtml: `${docs.length} 个文档 · ${chunks} 个分块`,
-    actions: `<button type="button" class="btn btn--sm btn--gray" data-action="rag-group-rename" data-value="${esc(name)}">改名</button>
+    metaHtml: `${docs.length} 篇文档 · ${chunks} 个片段`,
+    actions: `<button type="button" class="btn btn--sm btn--gray" data-action="rag-pick-group" data-value="${esc(name)}">上传到此</button>
+      <button type="button" class="btn btn--sm btn--gray" data-action="rag-group-rename" data-value="${esc(name)}">改名</button>
       <button type="button" class="btn btn--sm btn--destructive-tinted" data-action="rag-group-delete" data-value="${esc(name)}">删除</button>`,
-    docsHtml: docs.length ? docs.map(pluginDocRow).join("") : '<div class="fs-13 t3">这个分组还没有文档（上传时把「上传到分组」选成它，或把已有文档移进来）</div>',
+    docsHtml: docs.length
+      ? docs.map(pluginDocRow).join("")
+      : `<div class="row-wrap fs-13 t3"><span>该分组暂无文档</span><button type="button" class="btn btn--sm btn--gray" data-action="rag-pick-group" data-value="${esc(name)}">上传到此分组</button></div>`,
     expanded: isGroupExpanded(key, false),
     loaded: true,
   });
@@ -207,10 +235,10 @@ function ungroupedHtml(docs) {
     key: UNGROUPED_KEY, kind: "ungrouped", icon: ICON_DOC,
     title: "未分组",
     badge: "",
-    desc: "不属于任何分组的独立文档，仍然可以单独绑定到角色卡",
-    metaHtml: `${docs.length} 个文档 · ${chunks} 个分块`,
+    desc: "",
+    metaHtml: `${docs.length} 篇文档 · ${chunks} 个片段`,
     actions: "",
-    docsHtml: docs.length ? docs.map(pluginDocRow).join("") : '<div class="fs-13 t3">没有未分组的文档</div>',
+    docsHtml: docs.length ? docs.map(pluginDocRow).join("") : '<div class="fs-13 t3">暂无未分组文档</div>',
     expanded: isGroupExpanded(UNGROUPED_KEY, true),
     loaded: true,
   });
@@ -222,14 +250,14 @@ function kbBigHtml(kbs) {
   const docs = kbs.reduce((s, k) => s + (k.doc_count || 0), 0);
   return bigHtml({
     key: KB_BIG, kind: "kb", icon: ICON_LINK,
-    title: "AstrBot 兼容",
+    title: "AstrBot 知识库",
     badge: ' <span class="badge">只读</span>',
-    desc: "AstrBot 面板「知识库」页里配置的库；每个库的嵌入模型可与插件不同，管理与上传在 AstrBot 面板里",
-    metaHtml: kbs.length ? `${kbs.length} 个库 · ${docs} 个文档 · ${chunks} 个分块` : "还没有知识库",
+    desc: "由 AstrBot 面板管理，此处可直接检索或绑定给角色卡。",
+    metaHtml: kbs.length ? `${kbs.length} 个库 · ${docs} 篇文档 · ${chunks} 个片段` : "暂无知识库",
     actions: "",
     bodyHtml: kbs.length
       ? kbs.map(kbGroupHtml).join("")
-      : '<div class="fs-13 t3 py-2">AstrBot 面板里还没有配置知识库。去 AstrBot 面板的「知识库」页新建后回到这里刷新即可。</div>',
+      : '<div class="fs-13 t3 py-2">AstrBot 面板里尚未创建知识库。</div>',
     expanded: isBigExpanded(KB_BIG, true),
   });
 }
@@ -241,7 +269,7 @@ function kbGroupHtml(k) {
   const expanded = isGroupExpanded(key, false);
   const metaHtml = k.init_error
     ? `<span class="t-warn">${ICON_WARN} ${esc(k.init_error)}</span>`
-    : `${k.doc_count || 0} 个文档 · ${k.chunk_count || 0} 个分块`;
+    : `${k.doc_count || 0} 篇文档 · ${k.chunk_count || 0} 个片段`;
   return groupHtml({
     key, kind: "kb", icon: ICON_BOOKS,
     title: k.kb_name || key,
@@ -368,8 +396,9 @@ async function getRAGConfig() {
 function providerRows(cfg) {
   const emb = cfg.embedding || {};
   const rr = cfg.rerank || {};
-  return `<div class="prov-row"><span class="prov-key">Embedding</span><span class="prov-val">${esc(emb.type || "local")}（${esc(emb.provider_id || "BAAI/bge-small-zh-v1.5")}）</span></div>
-    <div class="prov-row"><span class="prov-key">Rerank</span><span class="prov-val">${rr.has_rerank_provider ? esc(rr.rerank_provider_id) : "未配置"}</span></div>`;
+  const embMode = emb.type === "api" ? "云端" : "本地";
+  return `<div class="prov-row"><span class="prov-key">向量模型</span><span class="prov-val" title="Embedding">${esc(embMode)} · ${esc(emb.provider_id || "bge-small-zh")}</span></div>
+    <div class="prov-row"><span class="prov-key">重排模型</span><span class="prov-val" title="Rerank">${rr.has_rerank_provider ? esc(rr.rerank_provider_id) : "未启用"}</span></div>`;
 }
 
 async function loadRAG() {
@@ -399,18 +428,33 @@ async function loadRAG() {
       const g = el.closest(".kb-group");
       if (g && !el.hidden) loadKBGroupDocs(g);
     });
+    // 同步上传卡片内的「目标分组」下拉
+    const uploadSel = $("#ragUploadTarget");
+    if (uploadSel) {
+      const prevTarget = uploadSel.value || "";
+      uploadSel.innerHTML = '<option value="">未分组</option>' +
+        groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
+      uploadSel.value = groups.includes(prevTarget) ? prevTarget : "";
+      if (uploadSel._selApi) uploadSel._selApi.sync();
+      else enhanceSelects(uploadSel.parentElement || $("#pane-rag"));
+    }
     const totalDocs = docs.length;
     const totalChunks = docs.reduce((s, d) => s + (d.chunk_count || 0), 0);
+    const ix = data.index_status;
+    const realVectors = ix && ix.faiss_vectors != null ? Number(ix.faiss_vectors) : totalChunks;
+    const pendingChunks = Number(ix?.pending_chunks || 0);
     const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
     set("#ragStatDocs", totalDocs);
     set("#ragStatChunks", totalChunks);
-    set("#ragStatVectors", totalChunks); // 向量数与分块数一一对应
+    set("#ragStatVectors", pendingChunks > 0 ? `${realVectors} (+${pendingChunks})` : realVectors);
+    const vecEl = $("#ragStatVectors");
+    if (vecEl) vecEl.title = pendingChunks > 0 ? `已建向量 ${realVectors} 条，另有 ${pendingChunks} 个片段待重建` : `已建向量 ${realVectors} 条`;
     set("#ragStatGroups", groups.length);
     set("#ragStatKbs", kbs.length);
     const sub = $("#ragSub");
     const bits = [];
-    if (totalDocs || groups.length) bits.push(`${totalDocs} 个文档 · ${totalChunks} 个分块 · ${groups.length} 个分组`);
-    if (kbs.length) bits.push(`内置知识库 ${kbs.length} 个`);
+    if (totalDocs || groups.length) bits.push(`${totalDocs} 篇文档 · ${totalChunks} 个片段 · ${groups.length} 个分组`);
+    if (kbs.length) bits.push(`内置库 ${kbs.length} 个`);
     if (sub) sub.textContent = bits.length ? `· ${bits.join(" · ")}` : "";
     updateBadge("badge-rag", totalDocs + kbs.length);
   } catch (e) {
@@ -456,9 +500,9 @@ function formatRAGFailureReport(failures, total, ok) {
   }
   return [
     `共处理 ${total} 个文件：${ok} 个成功，${failures.length} 个失败。`,
-    `失败文件与脱敏后的错误摘要（最多显示 ${RAG_FAILURE_LIMIT} 项）：`,
+    `失败摘要（最多显示 ${RAG_FAILURE_LIMIT} 项）：`,
     ...lines,
-    "请检查文件格式、大小和嵌入模型配置后，单独重试失败文件。完整诊断仍保留在控制台。",
+    "请检查文件格式、大小或向量模型配置后重试。",
   ].join("\n");
 }
 
@@ -476,7 +520,7 @@ async function processRAGFiles(fileList) {
   const failures = [];
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
-    status.textContent = `正在上传并向量化（${i + 1}/${files.length}）：${f.name}${where}`;
+    status.textContent = `正在上传并建立索引（${i + 1}/${files.length}）：${f.name}${where}`;
     try {
       const b64 = await fileToB64(f);
       const res = await api("/rag/upload_base64", { method: "POST", body: JSON.stringify({ source: f.name, b64_data: b64, group }) });
@@ -490,7 +534,7 @@ async function processRAGFiles(fileList) {
     }
   }
   if (fail === 0 && groupFail === 0) {
-    status.innerHTML = `<span class="t-ok">✓ 已处理 ${ok} 个文件${whereHtml}，生成 ${chunks} 个分块</span>`;
+    status.innerHTML = `<span class="t-ok">✓ 已处理 ${ok} 个文件${whereHtml}，切分为 ${chunks} 个片段</span>`;
   } else if (fail === 0) {
     status.innerHTML = `<span class="t-warn">已上传 ${ok} 个文件，但有 ${groupFail} 个未能归入分组（分组可能已被删除），它们现在是「未分组」文档</span>`;
   } else {
@@ -501,7 +545,7 @@ async function processRAGFiles(fileList) {
 }
 
 function deleteRAGDocument(source, btn) {
-  sandboxConfirm(`确定删除文档「${source}」及其全部分块？`, async () => {
+  sandboxConfirm(`确定删除文档「${source}」及其全部片段？`, async () => {
     await withBusy(btn, "", async () => {
       try {
         await apiPost("/rag/delete", { source });
@@ -524,21 +568,28 @@ async function testRAGSearch(btn) {
       const items = data.results || [];
       host.innerHTML = items.length
         ? items.map((it, i) => {
-            // 内置库命中追加文档名，便于定位到 AstrBot 面板里的源文档
-            const src = it.source && it.source.startsWith("kb:") && it.doc_name
-              ? `${it.source}/${it.doc_name}` : (it.source || "");
+          const isKb = !!(it.source && it.source.startsWith("kb:"));
+            const cleanKb = isKb ? it.source.slice(3) : (it.source || "");
+            const src = isKb && it.doc_name ? `${cleanKb} / ${it.doc_name}` : cleanKb;
+            const rawLen = String(it.content || "").length;
+            const scoreLabel = it.score_semantics ? "库内相对分" : "相关度";
+            const scoreTip = it.score_semantics ? "同批库内相对排序分，不代表绝对相关度" : "向量语义相关度，越高越接近";
+            const lowPill = it.low_relevance ? '<span class="badge badge--off" title="低于阈值，对话时不会自动注入">低相关</span>' : "";
+            const rrPill = it.rerank_score !== undefined ? `<span class="badge badge--accent">重排 ${Number(it.rerank_score).toFixed(3)}</span>` : "";
             return `<div class="result-card">
             <div class="result-head">
               <span class="result-rank">${i + 1}</span>
-              <span class="result-source">${esc(src)}</span>
-              <span class="badge">块 #${it.chunk_index} · ${esc(it.content).length} 字符</span>
-              <span class="result-score">${it.score_semantics?"宿主分数（非绝对相关度）":"相关度"} ${Number(it.score || 0).toFixed(4)}${it.low_relevance?" · 低相关候选，不自动注入":""}${it.rerank_score !== undefined ? ` · 重排 ${Number(it.rerank_score).toFixed(4)}` : ""}</span>
+              ${isKb ? '<span class="badge">内置库</span>' : ""}
+              <span class="result-source" title="${esc(it.source || "")}">${esc(src)}</span>
+              <span class="badge badge--off">片段 #${it.chunk_index} · ${rawLen} 字</span>
+              ${lowPill}${rrPill}
+              <span class="result-score" title="${scoreTip}">${scoreLabel} ${Number(it.score || 0).toFixed(3)}</span>
             </div>
             <div class="result-body">${esc(it.content)}</div>
           </div>`;
           }).join("")
-        : renderEmptyState("search", "没有匹配结果", "换个检索词，或调整返回结果数量");
-      if(data.degraded?.length)host.insertAdjacentHTML("afterbegin",`<p class="hint">${esc(data.degraded.join("；"))}</p>`);
+        : renderEmptyState("search", "没有匹配结果", "换个检索词，或调大返回数量");
+      if(data.degraded?.length)host.insertAdjacentHTML("afterbegin",`<div class="note note--warn mb-3"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>${esc(data.degraded.join("；"))}</span></div>`);
     } catch (e) {
       host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`;
     }
@@ -548,8 +599,12 @@ async function testRAGSearch(btn) {
 /* ══ J. 动态记忆 ═════════════════════════════════════════════════════ */
 
 function reindexRAG() {
-  sandboxConfirm("重建会为全部已有文档重新调用嵌入模型，可能产生费用。文档文本保留；失败时保留原索引。继续？",async()=>{
-    try { const data=await apiPost("/rag/reindex",{confirm:"REINDEX"});showToast(data.reused?"已有重建任务，可到后台任务查看":"已提交重建，可到后台任务查看进度","success");await loadRAG(); }
+  sandboxConfirm("将为全部已上传文档重新调用向量模型建立索引，可能产生 API 费用。原文档保留，失败时自动回退旧索引。",async()=>{
+    try {
+      const data=await apiPost("/rag/reindex",{confirm:"REINDEX"});
+      showToastWithAction(data.reused?"已有重建任务正在运行":"已提交索引重建任务","info","查看进度",()=>switchTab("tasks"));
+      await loadRAG();
+    }
     catch(error){showToast("重建未启动："+error.message,"error");}
-  });
+  },false,"",{title:"重建文档索引",okText:"开始重建"});
 }

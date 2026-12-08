@@ -232,10 +232,27 @@
 .exp-book + .exp-book { border-top: .5px solid var(--separator); }
 .exp-book-head {
   display: flex;
+  align-items: center;
+  gap: 2px;
   width: 100%;
   min-height: var(--h-row);
   font-weight: 500;
 }
+.exp-book-head .kb-group-caret {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--label-3);
+  cursor: pointer;
+  border-radius: var(--r-xs);
+}
+.exp-book-head .kb-group-caret:hover { color: var(--label); background: var(--fill-tertiary); }
+.exp-book-head .kb-group-caret .icon { transition: transform var(--dur-micro) var(--ease-standard); }
+.exp-book-head .kb-group-caret[aria-expanded="true"] .icon { transform: rotate(90deg); }
 /* 警告/冲突是逐条 <div>：.note 默认横向 flex，会并排挤成两列 */
 .export-modal #expWarnings,
 .export-modal #expConflicts { flex-direction: column; gap: 2px; }

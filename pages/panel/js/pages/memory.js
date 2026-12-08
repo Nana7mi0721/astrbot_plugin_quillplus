@@ -22,7 +22,7 @@ let _memModalEpoch = 0;
 const MEM_SUB_TITLES = {
   overview: "· 统计、提供商与备份",
   browser: "· 检索、筛选与总结",
-  pages: "· 角色长期设定",
+  pages: "· 角色知识页",
   logs: "· 原始对话回看",
   diagnostics: "· 检索评估与向量排查",
 };
@@ -114,42 +114,46 @@ async function loadMemoryBrowser() {
 
     if (!mems.length) {
       const hint = sessionId
-        ? "该会话还没有可浏览的记忆，可先发起增量总结。"
-        : "还没有动态记忆；先在左侧选择会话，或直接到对话日志确认记录情况。";
+        ? "该会话暂无记忆，可立即从近期对话生成。"
+        : "还没有动态记忆，可选择上方会话生成，或查看对话日志。";
       const cta = sessionId
-        ? '<button type="button" class="btn btn--sm btn--filled mt-2" data-action="mem-summarize">立即生成记忆</button>'
-        : "";
-      tbody.innerHTML = `<tr><td colspan="4" class="t3 tc">${hint}${cta ? `<div>${cta}</div>` : ""}</td></tr>`;
+        ? '<button type="button" class="btn btn--sm btn--filled mt-2" data-action="mem-summarize">生成记忆</button>'
+        : '<button type="button" class="btn btn--sm btn--gray mt-2" data-action="mem-open-logs">查看对话日志</button>';
+      tbody.innerHTML = `<tr><td colspan="4" class="t3 tc">${hint}<div>${cta}</div></td></tr>`;
       updateMemPager(0, total);
       return;
     }
     tbody.innerHTML = mems.map(m => {
       const isCore = !!m.is_core;
       const low = (m.useful_score || 0) < 3 && !m.is_active;
-      const scoreTone = low ? "badge--red" : "badge--orange";
+      const scoreTone = low ? "badge--red" : "badge--green";
+      const metaBits = [`强度 ${m.strength || 10}`, `引用 ${m.useful_count || 0} 次`];
+      if (m.is_active) metaBits.push("主动记忆");
       return `<tr>
-        <td><span class="mono fs-12" title="${esc(m.session_id || "")}">${esc(formatSessionId(m.session_id))}</span></td>
+        <td><span class="fs-12" title="${esc(m.session_id || "")}">${esc(formatSessionId(m.session_id))}</span></td>
         <td>
-          <div class="row-desc mb-2">${esc((m.summary || "—").slice(0, 72))}</div>
+          <div class="mem-summary mb-1">${esc((m.summary || "—").slice(0, 88))}${(m.summary || "").length > 88 ? "…" : ""}</div>
           <div class="mem-tags">
-            <span class="badge badge--accent" title="记忆留存强度">强度 ${m.strength || 10}</span>
-            <span class="badge badge--green" title="被大模型召回引用的次数">引用 ${m.useful_count || 0} 次</span>
-            <span class="badge ${scoreTone}" title="当前价值分">价值分 ${(m.useful_score || 0).toFixed(1)}</span>
-            ${m.is_active ? '<span class="badge">主动记忆</span>' : ""}
-            ${isCore ? '<span class="badge badge--yellow" title="核心记忆：每轮对话都会固定带入，不参与相关度排序竞争">核心记忆</span>' : ""}
+            <span class="badge ${scoreTone}" title="综合价值分（越高越容易保留）">${(m.useful_score || 0).toFixed(1)} 分</span>
             ${m.status && m.status !== "active" ? `<span class="badge badge--orange">${esc(labelOf(m.status, MEMORY_STATUS_LABELS))}</span>` : ""}
-            ${m.near_duplicate_of ? `<span class="badge badge--red" title="近重复候选 ${esc(m.near_duplicate_of)}：仅标记，未自动合并">近重复</span>` : ""}
+            ${m.near_duplicate_of ? `<span class="badge badge--yellow" title="与记忆 #${esc(m.near_duplicate_of)} 高度相似（未自动合并）">疑似重复</span>` : ""}
+            <span class="fs-11 t3">${metaBits.join(" · ")}</span>
           </div>
         </td>
-        <td class="fs-12 t3">${esc(fmtTime(m.timestamp))}</td>
+        <td class="fs-12 t3 nowrap">${esc(fmtTime(m.timestamp))}</td>
         <td class="cell-actions">
-          <button type="button" class="btn btn--sm ${isCore ? "btn--tinted" : "btn--gray"}" data-action="mem-pin" data-id="${m.id}" data-core="${isCore ? "1" : "0"}"
-            title="${isCore ? "取消核心记忆" : "设为核心记忆（每轮对话固定带入）"}">${isCore ? "取消核心" : "设为核心"}</button>
+          <button type="button" class="icon-btn ${isCore ? "is-core-star" : ""}" data-action="mem-pin" data-id="${m.id}" data-core="${isCore ? "1" : "0"}"
+            aria-pressed="${isCore ? "true" : "false"}"
+            title="${isCore ? "核心记忆（每轮固定带入）· 点击取消" : "设为核心记忆（每轮固定带入）"}" aria-label="${isCore ? "取消核心记忆" : "设为核心记忆"}">
+            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-star"/></svg>
+          </button>
           <button type="button" class="btn btn--sm btn--gray" data-action="mem-detail" data-id="${m.id}">详情</button>
-          <button type="button" class="btn btn--sm btn--gray" data-action="mem-source" data-id="${m.id}">来源日志</button>
+          <button type="button" class="btn btn--sm btn--gray" data-action="mem-source" data-id="${m.id}" title="查看原始对话来源">来源</button>
           ${!isCore && m.status !== "archived" ? `<button type="button" class="btn btn--sm btn--gray" data-action="mem-archive" data-id="${m.id}">归档</button>` : ""}
           ${!isCore && m.status !== "active" ? `<button type="button" class="btn btn--sm btn--gray" data-action="mem-restore" data-id="${m.id}">恢复</button>` : ""}
-          <button type="button" class="btn btn--sm btn--destructive-tinted" data-action="mem-delete" data-id="${m.id}">删除</button>
+          <button type="button" class="icon-btn icon-btn--danger" data-action="mem-delete" data-id="${m.id}" title="删除记忆" aria-label="删除记忆">
+            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-trash"/></svg>
+          </button>
         </td>
       </tr>`;
     }).join("");
@@ -184,13 +188,13 @@ async function showMemorySource(id) {
 }
 
 async function archiveMemory(id) {
-  sandboxConfirm("归档这条记忆？归档后不再参与检索，但可在状态筛选中恢复。", async () => {
+  sandboxConfirm("归档后该记忆不再参与检索，可随时在状态筛选中恢复。", async () => {
     try {
       await apiPost("/memory/status", { id, status: "archived" });
       showToast("已归档", "success");
       loadMemoryBrowser();
     } catch (e) { showToast(e.message); }
-  }, true);
+  }, false, "", { title: "归档记忆", okText: "归档" });
 }
 
 async function restoreMemory(id) {
@@ -223,6 +227,8 @@ function onMemorySessionChange() {
     filter.disabled = locked;
     if (locked) filter.value = "";
   }
+  const lockBadge = $("#memFilterLock");
+  if (lockBadge) lockBadge.hidden = !locked;
   loadMemoryBrowser();
 }
 
@@ -281,7 +287,7 @@ async function toggleMemoryPin(id, isCore) {
 }
 
 function pruneMemories(btn) {
-  sandboxConfirm("确定执行修剪？低价值记忆会先标为过期并可在状态筛选中恢复；超过 180 天的已归档/已过期条目才会物理清理。", async () => {
+  sandboxConfirm("低价值记忆会先标为过期（可恢复）；仅超过 180 天的已归档/过期条目会被永久清理。", async () => {
     await withBusy(btn, "", async () => {
       try {
         const res = await api("/memory/prune", { method: "POST" });
@@ -289,7 +295,7 @@ function pruneMemories(btn) {
         loadMemoryBrowser();
       } catch (e) { showToast(e.message); }
     });
-  }, true, "修剪");
+  }, true, "修剪", { title: "修剪低分记忆", okText: "确认修剪" });
 }
 
 async function exportMemories(btn) {
@@ -321,7 +327,7 @@ async function importMemories(input) {
     const text = await file.text();
     data = JSON.parse(text);
     if (!data || typeof data !== "object") throw new Error("JSON 格式无效");
-    if (!Array.isArray(data.memories)) throw new Error("JSON 缺少 memories 数组");
+    if (!Array.isArray(data.memories)) throw new Error("文件格式不支持：未找到记忆列表");
   } catch (e) {
     input.value = "";
     showErrorDetail("导入失败", e.message);
@@ -331,8 +337,8 @@ async function importMemories(input) {
   sandboxConfirm(`确认从「${file.name}」导入 ${data.memories.length} 条记忆并合并到当前记忆库？`, async () => {
     await withBusy(btn, "导入中…", async () => {
       try {
-        const res = await apiPost("/memory/import_task", data);
-        showToastWithAction("导入任务已创建：" + res.task_id.slice(0,8), "info",
+        await apiPost("/memory/import_task", data);
+        showToastWithAction("记忆导入任务已提交", "info",
           "查看进度", () => switchTab("tasks"));
       } catch (e) { showErrorDetail("导入失败", e.message); }
     });
@@ -349,7 +355,7 @@ async function loadChatLogs(btn) {
       const data = await api(`/chatlog/list?session_id=${encodeURIComponent(sid)}&limit=200`);
       const logs = (data && (data.logs || (data.data && data.data.logs))) || [];
       if (!logs.length) {
-        tbody.innerHTML = '<tr><td colspan="3" class="t3 tc">该会话暂无日志（需先开启「保存原始对话日志」并产生 RP 对话）</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="3" class="t3 tc">该会话暂无对话日志。<div class="mt-2"><button type="button" class="btn btn--sm btn--gray" data-action="rag-config-open">检查日志开关</button></div></td></tr>';
         return;
       }
       tbody.innerHTML = logs.map(l => `<tr>
@@ -393,14 +399,18 @@ async function testMemoryVectorSearch(btn) {
       }
       const items = data.results || [];
       host.innerHTML = items.length
-        ? items.map((r, i) => `<div class="result-card">
+        ? items.map((r, i) => {
+            const sc = Number(r.score || 0);
+            const pct = Math.max(0, Math.min(100, Math.round(sc * 100)));
+            return `<div class="result-card">
             <div class="result-head">
               <span class="result-rank">${i + 1}</span>
-              <span class="result-source">${esc(String(r.summary || "").slice(0, 70))}</span>
-              <span class="result-score" title="向量相似度，越高越接近">相似度 ${Number(r.score || 0).toFixed(4)}</span>
+              <span class="result-source">${esc(String(r.summary || "").slice(0, 72))}</span>
+              <div class="ux-prog" title="向量相似度 ${sc.toFixed(4)}"><span class="ux-prog-track"><i class="${pct >= 70 ? "is-good" : ""}" style="width:${pct}%"></i></span><span class="ux-prog-label">${sc.toFixed(3)}</span></div>
             </div>
-          </div>`).join("")
-        : '<div class="fs-13 t3">没有结果</div>';
+          </div>`;
+          }).join("")
+        : '<div class="fs-13 t3 tc p-3">没有匹配结果</div>';
     } catch (e) { host.innerHTML = `<div class="fs-13 t-danger">${esc(e.message)}</div>`; }
   });
 }
@@ -428,7 +438,7 @@ async function loadKnowledgePages() {
       ).join("");
     }
     if (!pages.length) {
-      host.innerHTML = '<div class="empty-state"><div class="empty-title">该会话暂无知识页</div><div class="empty-desc">可从上方模板创建固定角色知识，或先保存设定内容。</div><div class="empty-extra"><button type="button" class="btn btn--sm btn--gray" data-action="mem-pages-load">重新加载</button></div></div>';
+      host.innerHTML = '<div class="empty-state"><div class="empty-title">该会话暂无角色知识页</div><div class="empty-desc">点击上方任一模板按钮即可新建。</div></div>';
       return;
     }
     host.innerHTML = pages.map((p, pageIndex) => {
@@ -445,7 +455,7 @@ async function loadKnowledgePages() {
           <textarea class="field field--wide" id="${pinnedId}" rows="4" data-kp-pinned>${esc(p.pinned_section || "")}</textarea>
         </div>
         <button type="button" class="btn btn--sm btn--gray" data-action="mem-page-save">保存固定设定</button>
-        <div class="form-group mt-3"><div class="row-desc mb-2">整理内容 v${Number(p.generation_version || 1)}</div>
+        <div class="form-group mt-3"><div class="row-wrap mb-2"><span class="fs-12 t2">自动整理内容</span><span class="badge badge--off">v${Number(p.generation_version || 1)}</span></div>
           <pre class="cell-pre pre-wrap">${esc(p.generated_body || "（尚未生成）")}</pre>
         </div>
       </div></div>
@@ -501,7 +511,7 @@ async function refreshKnowledgePage(btn) {
   const sid = readSelectOrManual($("#memPageSession"), $("#memPageSessionManual")) ||
     ($("#memSession")?.value || "").trim();
   if (!card || !sid) { showToast("请先选择会话", "warning"); return; }
-  await withBusy(btn, "创建中…", async () => {
+  await withBusy(btn, "刷新中…", async () => {
     try {
       const task = await apiPost("/memory/pages/refresh_task", {
         session_id: sid,
@@ -509,7 +519,7 @@ async function refreshKnowledgePage(btn) {
         title: card.dataset.title,
         force: false,
       });
-      showToastWithAction(task.reused ? "已有刷新任务正在处理" : "知识页刷新任务已创建", "info",
+      showToastWithAction(task.reused ? "已有刷新任务正在处理" : "知识页刷新任务已提交", "info",
         "查看进度", () => switchTab("tasks"));
     } catch (e) { showToast(e.message); }
   });
@@ -574,12 +584,12 @@ async function deleteEvalCase(caseId) {
 }
 
 async function runEval(btn) {
-  await withBusy(btn, "创建中…", async () => {
+  await withBusy(btn, "评估中…", async () => {
     try {
       const task = await apiPost("/eval/run_task", {
         include_llm_rerank: !!$("#evalUseLLM")?.checked,
       });
-      showToastWithAction(task.reused ? "已有评估任务正在处理" : "评估任务已创建", "info",
+      showToastWithAction(task.reused ? "已有评估任务正在处理" : "评估任务已提交", "info",
         "查看进度", () => switchTab("tasks"));
     } catch (e) { showToast(e.message); }
   });
@@ -602,22 +612,33 @@ async function loadEvalSnapshots() {
       const m = s.metrics || {};
       const cfg = s.settings || {};
       const diffCases = s.diff && Array.isArray(s.diff.cases) ? s.diff.cases : [];
-      const line = Object.entries(EVAL_ROUTE_LABELS).map(([route, routeLabel]) => {
+      const routeRows = Object.entries(EVAL_ROUTE_LABELS).map(([route, routeLabel]) => {
         const item = m[route] || {};
-        return `${routeLabel}：命中 ${item.hit_rate == null ? "—" : (item.hit_rate * 100).toFixed(0) + "%"} / 排序质量 ${item.mrr == null ? "—" : Number(item.mrr).toFixed(3)}`;
-      }).join(" · ");
-      const diffText = diffCases.slice(0, 6).map(item => {
+        const hitPct = item.hit_rate == null ? null : Math.round(item.hit_rate * 100);
+        const hitCell = hitPct == null
+          ? '<span class="t3">—</span>'
+          : `<div class="ux-prog"><span class="ux-prog-track"><i class="${hitPct >= 70 ? "is-good" : ""}" style="width:${hitPct}%"></i></span><span class="ux-prog-label">${hitPct}%</span></div>`;
+        const mrrCell = item.mrr == null ? "—" : Number(item.mrr).toFixed(3);
+        return `<tr><td>${esc(routeLabel)}</td><td>${hitCell}</td><td class="mono fs-12">${esc(mrrCell)}</td></tr>`;
+      }).join("");
+      const diffBadges = diffCases.slice(0, 6).map(item => {
         const routes = Object.keys(item.routes || {}).map(route => EVAL_ROUTE_LABELS[route] || route);
-        return item.change === "new"
-          ? `${item.case_id}（新增）`
-          : item.change === "removed"
-            ? `${item.case_id}（移除）`
-          : `${item.case_id}（${routes.join("/") || "结果变化"}）`;
-      }).join("；");
-      return `<div class="result-card"><div class="result-head">
-        <span class="result-source" title="召回条数：先按关键词/向量粗排，再取前若干条；稠密召回是纯向量路径">${esc(s.created_at || "")} · ${Number(s.case_count || 0)} 条 · 召回 ${Number(cfg.top_k || 0)} 条 / 向量召回 ${Number(cfg.dense_top_k || 0)} 条${cfg.allow_llm_fallback ? " · 含模型重排" : ""}</span>
-        <span class="result-score">${esc(line)}${diffCases.length ? ` · 变化 ${diffCases.length} 例` : ""}</span>
-      </div>${diffText ? `<div class="fs-12 t3 mt-2">${esc(diffText)}</div>` : ""}</div>`;
+        const label = item.change === "new" ? `${item.case_id} 新增`
+          : item.change === "removed" ? `${item.case_id} 移除`
+          : `${item.case_id}（${routes.join("/") || "变化"}）`;
+        return `<span class="badge badge--yellow">${esc(label)}</span>`;
+      }).join("");
+      return `<div class="result-card">
+        <div class="result-head mb-2">
+          <span class="result-source">${esc(fmtTime(s.created_at))}</span>
+          <span class="badge">${Number(s.case_count || 0)} 例</span>
+          <span class="badge badge--off" title="最终注入 ${Number(cfg.top_k || 0)} 条 / 向量初筛 ${Number(cfg.dense_top_k || 0)} 条">初筛 ${Number(cfg.dense_top_k || 0)} → 注入 ${Number(cfg.top_k || 0)}</span>
+          ${cfg.allow_llm_fallback ? '<span class="badge badge--accent">含模型重排</span>' : ""}
+          ${diffCases.length ? `<span class="badge badge--orange">变化 ${diffCases.length} 例</span>` : ""}
+        </div>
+        <div class="table-wrap"><table class="data"><thead><tr><th>检索路径</th><th>命中率</th><th class="w-96" title="平均倒数排名 MRR，越接近 1 越靠前">排序分</th></tr></thead><tbody>${routeRows}</tbody></table></div>
+        ${diffBadges ? `<div class="row-wrap mt-2">${diffBadges}</div>` : ""}
+      </div>`;
     }).join("");
   } catch (e) {
     if (epoch !== _snapEpoch) return;
