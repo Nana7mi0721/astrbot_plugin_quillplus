@@ -396,6 +396,23 @@
       }
     }
   },
+  "narrative": {
+    "type": "object",
+    "description": "[剧情工作台] 账本、场景与可选候选抽取",
+    "hint": "场景目标是计划，已确认账本才是事实。自动抽取默认关闭，开启后会产生额外模型调用。",
+    "items": {
+      "ledger_enabled": {"type": "bool", "description": "启用已确认账本注入", "default": false, "hint": "关闭后保留账本数据和面板管理，但不注入模型，也不调度候选抽取。"},
+      "scene_enabled": {"type": "bool", "description": "启用当前场景注入", "default": false, "hint": "关闭后保留场景和回顾数据，旧 RP 流程不受影响。"},
+      "extract_enabled": {"type": "bool", "description": "启用单发候选抽取（额外调用）", "default": false, "hint": "默认关闭。只在状态有意义变化、剧情信号词或连续多轮兜底时调用，结果一律进入待确认/冲突队列。"},
+      "extract_provider_id": {"type": "string", "description": "账本抽取模型提供商", "_special": "select_provider", "default": "", "hint": "留空沿用 RAG 摘要模型；未配置提供商时不会发起抽取。"},
+      "extract_timeout_seconds": {"type": "int", "description": "抽取超时（秒）", "default": 8, "hint": "1–30 秒，超时丢弃本轮候选，不影响回复。"},
+      "idle_turns": {"type": "int", "description": "连续未抽取兜底轮数", "default": 8, "hint": "达到轮数后尝试一次候选抽取。"},
+      "numeric_delta_threshold": {"type": "float", "description": "数值变化触发阈值", "default": 5, "hint": "仅作为初始通用阈值；离散切换和剧情信号词独立判断。"},
+      "signal_words": {"type": "text", "description": "剧情信号词", "default": "离开|抵达|获得|失去|受伤|约定|完成|揭露", "hint": "使用竖线、逗号或换行分隔；只触发候选抽取，不会自动确认事实。"},
+      "max_injected_events": {"type": "int", "description": "每轮确认事实注入上限", "default": 12, "hint": "1–100 条，按确认修订倒序选取。"},
+      "max_scene_prompt_chars": {"type": "int", "description": "账本与场景注入字符预算", "default": 2400, "hint": "200–20000 字符，仍受总提示词预算约束。"}
+    }
+  },
   "permissions": {
     "type": "object",
     "description": "[权限] 管理员白名单",

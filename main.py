@@ -841,11 +841,17 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
             # 动态记忆存储（SQLite BLOB）
             mem_db = os.path.join(self.paths["knowledge_dir"], "quill_memory.db")
             self.rag_memory_store = None
+            self.ledger_store = None
+            self.narrative_service = None
             memory_store = None
             try:
                 memory_store = MemoryStore(mem_db)
                 await memory_store.initialize()
                 self.rag_memory_store = memory_store
+                from .quill_rag.ledger_store import LedgerStore
+                from .interfaces.narrative import NarrativeService
+                self.ledger_store = LedgerStore(memory_store)
+                self.narrative_service = NarrativeService(self, self.ledger_store)
             except Exception as exc:
                 self._rag_storage_status['memory'] = getattr(memory_store,'schema_status',{}) or {'available':False,'error':type(exc).__name__}
                 logger.error("[Quill RAG] 记忆库不可用，文档检索继续初始化: %s", type(exc).__name__)
@@ -914,8 +920,16 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
         registry=getattr(self,"task_registry",None)
         if registry:
             for record in list(registry.records.values()):
-                if record.kind in ("memory_summary","idle_reflection","memory_import") and record.finished_at is None:
+                if record.kind in ("memory_summary","idle_reflection","memory_import","ledger_extract") and record.finished_at is None:
                     registry.cancel(record.task_id)
+        if registry:
+            stopping = [record.task for record in list(registry.records.values())
+                        if record.kind == "ledger_extract" and record.task is not None]
+            if stopping:
+                try:
+                    await asyncio.wait_for(asyncio.gather(*stopping, return_exceptions=True), timeout=3)
+                except asyncio.TimeoutError:
+                    logger.warning("[Quill Ledger] 抽取任务取消收尾超时")
         if self.rag_retriever:
             await self._drain_retriever_tasks()
             for comp, name in (
@@ -929,6 +943,8 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                         logger.debug(f"[Quill] 关闭旧 {name} 失败（忽略）: {e}")
         self.rag_retriever = None
         self.rag_memory_store = None
+        self.ledger_store = None
+        self.narrative_service = None
         self.rag_vector_store = None
         self.rag_embedding = None
         self.rag_reranker = None
@@ -2709,6 +2725,10 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 logger.warning("[Quill Usage] 请求身份采集失败（%s），继续装配", type(exc).__name__)
             with self._usage.bind(identity), bind_turn(turn):
                 await _quill_hooks.handle_llm_request(self, event, req)
+                try:
+                    await self.narrative_service.capture_before(event, event_turn(event) or turn)
+                except Exception as exc:
+                    logger.warning("[Quill Ledger] 状态快照失败（%s），本轮不抽取", type(exc).__name__)
                 # 压缩只作用于已完成角色/共享恢复的历史；保留系统和本轮输入。
                 try:
                     result = await self.context_compactor.apply(event, req, turn)
@@ -2782,6 +2802,10 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
             with self._usage.bind(identity), bind_turn(event_turn(event)):
                 await _quill_hooks.handle_llm_response(self, event, resp)
                 await self.shared_scopes.finish(event,resp)
+                try:
+                    await self.narrative_service.schedule_after(event, resp, event_turn(event))
+                except Exception as exc:
+                    logger.warning("[Quill Ledger] 抽取调度失败（%s），回复保持完成", type(exc).__name__)
         except Exception as e:
             logger.error(f"[Quill] on_llm_response 后处理遭遇未捕获异常，已降级放行: {e}", exc_info=True)
 

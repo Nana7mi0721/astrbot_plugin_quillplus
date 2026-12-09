@@ -277,7 +277,10 @@ class MemoryStore:
                 # 只补漏行，不在每次启动重建或重写已存数据。
                 await self._conn.execute("INSERT INTO memories_fts(rowid,summary,content) SELECT id,summary,chat_summary FROM memories WHERE id NOT IN (SELECT rowid FROM memories_fts)")
                 from .scope_store import create_scope_tables
+                from .ledger_store import create_ledger_tables
                 await create_scope_tables(self._conn)
+                # M8：账本、场景与回顾共用本库同一事务，不新建 RP 数据库。
+                await create_ledger_tables(self._conn)
                 self.schema_status["previous_version"]=self.schema_status["version"]
                 self.schema_status["version"]=await finish_database(self._conn,kind="memory")
             except BaseException:

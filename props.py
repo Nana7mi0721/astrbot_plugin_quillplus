@@ -155,6 +155,47 @@ class QuillConfigProperties:
     def cache_sampling_window(self) -> int:
         return self._plugin.config.cache_sampling_window
 
+    # ── M8 剧情工作台 ────────────────────────────────────────────
+    @property
+    def narrative_ledger_enabled(self) -> bool:
+        return self._plugin.config.narrative_ledger_enabled
+
+    @property
+    def narrative_scene_enabled(self) -> bool:
+        return self._plugin.config.narrative_scene_enabled
+
+    @property
+    def narrative_extract_enabled(self) -> bool:
+        return self._plugin.config.narrative_extract_enabled
+
+    @property
+    def narrative_extract_provider_id(self) -> str:
+        return self._plugin.config.narrative_extract_provider_id
+
+    @property
+    def narrative_extract_timeout_seconds(self) -> int:
+        return self._plugin.config.narrative_extract_timeout_seconds
+
+    @property
+    def narrative_idle_turns(self) -> int:
+        return self._plugin.config.narrative_idle_turns
+
+    @property
+    def narrative_numeric_delta_threshold(self) -> float:
+        return self._plugin.config.narrative_numeric_delta_threshold
+
+    @property
+    def narrative_signal_words(self) -> list:
+        return self._plugin.config.narrative_signal_words
+
+    @property
+    def narrative_max_injected_events(self) -> int:
+        return self._plugin.config.narrative_max_injected_events
+
+    @property
+    def narrative_max_scene_prompt_chars(self) -> int:
+        return self._plugin.config.narrative_max_scene_prompt_chars
+
     # ── prompt ────────────────────────────────────────────────────
 
     @property

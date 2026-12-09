@@ -1,5 +1,6 @@
 import { loadTasks, cancelTask, inspectScope } from "./pages/tasks.js";
 import { loadGroups, editGroup, previewGroup, saveGroup, archiveGroup, showGroupRecent, closeGroupRecent, linkGroupActors } from "./pages/groups.js";
+import { changeLedgerPage, endScene, loadNarrative, onNarrativeScopeChange, openFactEditor, openSceneEditor, refreshNarrative, reviewFact, saveNarrativeModal, setClueStatus, showFactDetail, showSceneDetail, switchScene } from "./pages/ledger.js";
 import { loadUsage, usagePage, clearUsage, closeUsageTrend } from "./pages/usage.js";
 /* app.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "./state.js";
@@ -37,6 +38,17 @@ const SCRIM_CLOSERS = {
 };
 
 const ACTIONS = {
+  "narrative-refresh": el => refreshNarrative(el),
+  "narrative-scene-new": () => openSceneEditor(),
+  "narrative-fact-new": () => openFactEditor(),
+  "narrative-scene-edit": el => openSceneEditor(el),
+  "narrative-scene-detail": el => showSceneDetail(el),
+  "narrative-scene-switch": el => switchScene(el),
+  "narrative-scene-end": el => endScene(el),
+  "narrative-clue-status": el => setClueStatus(el),
+  "narrative-fact-detail": el => showFactDetail(el),
+  "narrative-fact-review": el => reviewFact(el),
+  "narrative-ledger-page": el => changeLedgerPage(el),
   "tasks-refresh": () => loadTasks(true),
   "groups-refresh": () => loadGroups(),
   "group-new": () => editGroup(),
@@ -232,6 +244,7 @@ const ACTIONS = {
 async function saveModal() {
   const st = S._modalState;
   if (st && st.type === "group") return saveGroup();
+  if (st && String(st.type || "").startsWith("narrative-")) return saveNarrativeModal();
   if (st && st.type === "persona") return savePersona();
   if (st && st.type === "wb-entry") return saveWBEntry();
   if (st && st.type === "wb-create") return saveWBCreate();
@@ -331,6 +344,7 @@ function bindEvents() {
     if (t.id === "wrCat" && t.tagName === "SELECT") { wrState.page = 1; loadWR(); return; }
     if (t.id === "wbOnlyConst") { setWBOnlyConst(t.checked); return; }
     if (t.id === "memSession") { onMemorySessionChange(); return; }
+    if (t.id === "narrativeScope") { onNarrativeScopeChange(); return; }
     if (t.id === "memPageSession") { const manual = $("#memPageSessionManual"); if (manual) manual.value = ""; return; }
     if (t.id === "logSession") { const manual = $("#logSessionManual"); if (manual) manual.value = ""; return; }
     if (t.id === "scope-umo") { const manual = $("#scope-umo-manual"); if (manual) manual.value = ""; return; }
@@ -634,7 +648,7 @@ async function quillInit() {
     const hm = (location.hash || "").match(/tab=([a-zA-Z]+)/);
     if (hm) {
       const tab = hm[1].toLowerCase();
-      if (["wr", "wb", "persona", "rag", "memory", "groups", "tasks", "usage", "trace", "config"].includes(tab)) switchTab(tab);
+      if (["wr", "wb", "persona", "rag", "memory", "narrative", "groups", "tasks", "usage", "trace", "config"].includes(tab)) switchTab(tab);
       const sm = (location.hash || "").match(/sub=([a-zA-Z]+)/);
       if (sm && tab === "memory") switchMemorySub(sm[1].toLowerCase());
     } else {

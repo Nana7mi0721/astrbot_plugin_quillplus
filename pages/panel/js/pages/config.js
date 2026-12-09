@@ -1,6 +1,7 @@
 import { loadTasks } from "./tasks.js";
 import { closeGroupRecent, loadGroups } from "./groups.js";
 import { loadUsage, disposeUsage } from "./usage.js";
+import { loadNarrative, onNarrativeScopeChange } from "./ledger.js";
 import { disposeTrace } from "./trace.js";
 /* pages/config.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "../state.js";
@@ -98,6 +99,16 @@ const CFG_FIELDS = [
   ["cache", "sampling_window", "#c-cache-sampling-window", "int"],
   ["trace", "enabled", "#c-trace-enabled", "bool"],
   ["trace", "buffer_per_session", "#c-trace-buffer", "int"],
+  ["narrative", "ledger_enabled", "#c-narrative-ledger", "bool"],
+  ["narrative", "scene_enabled", "#c-narrative-scene", "bool"],
+  ["narrative", "extract_enabled", "#c-narrative-extract", "bool"],
+  ["narrative", "extract_provider_id", "#c-narrative-provider", "str"],
+  ["narrative", "extract_timeout_seconds", "#c-narrative-timeout", "int"],
+  ["narrative", "idle_turns", "#c-narrative-idle", "int"],
+  ["narrative", "numeric_delta_threshold", "#c-narrative-numeric", "float"],
+  ["narrative", "signal_words", "#c-narrative-signals", "str"],
+  ["narrative", "max_injected_events", "#c-narrative-max-events", "int"],
+  ["narrative", "max_scene_prompt_chars", "#c-narrative-prompt-chars", "int"],
 ];
 
 /** 各字段在渲染时使用的默认值（后端缺键时的兜底）。 */
@@ -155,6 +166,12 @@ const CFG_DEFAULTS = {
   "cache.stable_sampling": false,
   "cache.sampling_window": 3,
   "trace.enabled": true, "trace.buffer_per_session": 20,
+  "narrative.ledger_enabled": false, "narrative.scene_enabled": false,
+  "narrative.extract_enabled": false, "narrative.extract_provider_id": "",
+  "narrative.extract_timeout_seconds": 8, "narrative.idle_turns": 8,
+  "narrative.numeric_delta_threshold": 5,
+  "narrative.signal_words": "离开|抵达|获得|失去|受伤|约定|完成|揭露",
+  "narrative.max_injected_events": 12, "narrative.max_scene_prompt_chars": 2400,
 };
 
 function cfgGet(group, key, fallback) {
@@ -176,6 +193,7 @@ function applySettings(providers, cfg) {
   fillProviderSelect($("#c-rag-llm"), providers.llm, "按长度截断（不调用模型）");
   fillProviderSelect($("#c-sb-llm"), providers.llm, "沿用记忆摘要模型");
   fillProviderSelect($("#c-compression-provider-id"), providers.llm, "沿用主回复模型");
+  fillProviderSelect($("#c-narrative-provider"), providers.llm, "沿用记忆摘要模型");
 
   CFG_FIELDS.forEach(([group, key, sel, kind]) => {
     const el = $(sel);
@@ -558,6 +576,7 @@ function switchTab(tab) {
   else if (tab === "persona") loadPersonas();
   else if (tab === "rag") { loadRAG(); loadRAGModelInfo(); }
   else if (tab === "memory") switchMemorySub("overview");
+  else if (tab === "narrative") loadNarrative();
   else if (tab === "tasks") loadTasks(true);
   else if (tab === "groups") loadGroups();
   else if (tab === "usage") loadUsage();

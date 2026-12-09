@@ -1588,6 +1588,28 @@ async def handle_llm_request(
         event, req, user_input, persona_data, dynamic_prompt, inject_stats
     )
     _cache_rag_text = dynamic_prompt[_dyn_len_pre_rag:]
+    # M8：账本与场景在 RAG 之后、总预算之前装配；失败只降级本扩展。
+    _narrative = {"text": "", "event_count": 0, "scene_id": None}
+    try:
+        service = getattr(plugin, "narrative_service", None)
+        if service is not None:
+            _narrative = await service.prompt(turn)
+    except Exception as exc:
+        logger.warning("[Quill Ledger] 叙事工作集读取失败（%s），旧 RP 注入继续", type(exc).__name__)
+    _narrative_text = str(_narrative.get("text") or "")
+    _narrative_appended = bool(_narrative_text)
+    if _narrative_appended:
+        dynamic_prompt += "\n\n" + _narrative_text
+    _trace_note(plugin, target_id, lambda t: t.module_results.append(
+        _trace_mod.TraceModuleResult(
+            module="narrative_ledger", ok=True,
+            degraded="disabled" if not _narrative_appended else None,
+            hits=int(_narrative.get("event_count") or 0) + int(bool(_narrative.get("scene_id"))),
+            items=([{"source_ref": "ledger:confirmed", "score_or_kw": f"{_narrative.get('event_count', 0)} 条"}]
+                   if _narrative.get("event_count") else []) +
+                  ([{"source_ref": "scene:" + str(_narrative.get("scene_id")),
+                     "score_or_kw": "当前场景计划"}] if _narrative.get("scene_id") else []),
+        )))
     _rag_ms = int((time.perf_counter() - _t_rag0) * 1000)
     _trace_note(plugin, target_id, lambda t: [
         setattr(m, "stage_ms", _rag_ms) for m in t.module_results
@@ -1782,6 +1804,8 @@ async def handle_llm_request(
         dyn_ord = list(inject_stats.get("_sections_dynamic") or [])
         if _rag_appended:
             dyn_ord.append("rag_dynamic")
+        if _narrative_appended:
+            dyn_ord.append("narrative_ledger")
         if _trig_log_appended:
             dyn_ord.append("wb_trigger_log")
         order = (dyn_ord + stable_ord) \
@@ -1830,6 +1854,11 @@ async def handle_llm_request(
                 "name": "rag_dynamic", "chars": _dyn_len_after_rag - _dyn_len_pre_rag,
                 "text": "",
                 "note": "RAG 检索段含记忆/文档原文，脱敏预览不展示——命中明细见模块表",
+            })
+        if _narrative_appended:
+            preview.append({
+                "name": "narrative_ledger", "chars": len(_narrative_text), "text": "",
+                "note": "已确认账本与当前场景计划；剧情内容不在 Trace 预览复制",
             })
         if _trig_log_appended:
             preview.append({"name": "wb_trigger_log", "chars": len(_trig_block or ""),
@@ -1881,6 +1910,8 @@ async def handle_llm_request(
         blocks = [CacheBlock(n, text, 20 if n == "session_state" else priority, False, n == "session_state")
                   for n, text, priority in inject_stats.get("_cache_dynamic", [])]
         blocks.extend(split_rag(_cache_rag_text))
+        if _narrative_appended:
+            blocks.append(CacheBlock("narrative_ledger", _narrative_text, 25))
         if _trig_log_appended:
             blocks.append(CacheBlock("wb_trigger_log", _trig_block, 30))
         # H8：路由结果是插件可信指令，保留 system 权限，不套辅助数据包装。

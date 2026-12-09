@@ -247,6 +247,29 @@ class QuillConfig:
         self.cache_stable_sampling: bool = _safe_bool(cache.get("stable_sampling"), False)
         self.cache_sampling_window: int = min(100, max(1, _safe_int(cache.get("sampling_window", 3), 3)))
 
+        # ── M8 剧情账本与场景工作台：管理数据始终保留，开关只控制注入/抽取 ──
+        narrative = _get_nested(self._raw, "narrative", {}) or {}
+        self.narrative_ledger_enabled: bool = _safe_bool(narrative.get("ledger_enabled"), False)
+        self.narrative_scene_enabled: bool = _safe_bool(narrative.get("scene_enabled"), False)
+        self.narrative_extract_enabled: bool = _safe_bool(narrative.get("extract_enabled"), False)
+        self.narrative_extract_provider_id: str = str(
+            narrative.get("extract_provider_id", "") or "").strip()
+        self.narrative_extract_timeout_seconds: int = min(
+            30, max(1, _safe_int(narrative.get("extract_timeout_seconds", 8), 8)))
+        self.narrative_idle_turns: int = min(
+            100, max(1, _safe_int(narrative.get("idle_turns", 8), 8)))
+        self.narrative_numeric_delta_threshold: float = max(
+            0.0, _safe_float(narrative.get("numeric_delta_threshold", 5), 5.0))
+        self.narrative_signal_words: list[str] = [
+            item.strip() for item in re.split(
+                r"[|,\n，]+", str(narrative.get("signal_words", "") or ""))
+            if item.strip()
+        ][:100]
+        self.narrative_max_injected_events: int = min(
+            100, max(1, _safe_int(narrative.get("max_injected_events", 12), 12)))
+        self.narrative_max_scene_prompt_chars: int = min(
+            20000, max(200, _safe_int(narrative.get("max_scene_prompt_chars", 2400), 2400)))
+
         # ── debug ──
         dbg = _get_nested(self._raw, "debug", {}) or {}
         self.debug_enabled: bool = _safe_bool(dbg.get("enabled"))

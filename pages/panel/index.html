@@ -139,6 +139,10 @@
           <span class="sl-item-label">动态记忆</span>
           <span class="sl-badge" id="badge-memory" hidden>0</span>
         </button>
+        <button type="button" class="sl-item" data-tab="narrative" title="剧情工作台">
+          <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>
+          <span class="sl-item-label">剧情工作台</span>
+        </button>
       </div>
       <div class="sidebar-group">
         <div class="sidebar-label">系统</div>
@@ -730,6 +734,33 @@
       </div>
     </section>
 
+    <!-- ───── M8 剧情账本与场景工作台 ───── -->
+    <section class="tab-pane" id="pane-narrative" role="region" aria-label="剧情工作台">
+      <div class="page-head-bar"><div class="page-head-bar-inner">
+        <div class="page-head"><h2>剧情工作台</h2><span class="page-sub">确认发生过什么，管理下一段要继续什么</span></div>
+        <div class="toolbar">
+          <select class="field" id="narrativeScope" aria-label="选择剧情会话范围"><option value="">加载中…</option></select>
+          <button type="button" class="btn btn--gray" data-action="narrative-refresh"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>刷新</button>
+          <button type="button" class="btn btn--gray" id="narrativeNewFact" data-action="narrative-fact-new">新建事实</button>
+          <button type="button" class="btn btn--filled" id="narrativeNewScene" data-action="narrative-scene-new"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg>新建场景</button>
+        </div>
+      </div></div>
+      <div class="page">
+        <div class="note mb-3"><span><b>已确认账本</b>只记录已发生事实；<b>场景目标与线索</b>是计划，不会自动变成事实。模型候选必须人工确认，角色独知事实不会注入其他角色。</span></div>
+        <div id="narrativeStatus" class="mb-3" aria-live="polite"></div>
+        <div class="card mb-4"><div class="card-head"><h3>当前场景</h3><span class="card-head-sub">跨入口共享同一逻辑会话与角色</span></div><div class="card-body"><div class="card-body-inner" id="currentScene"></div></div></div>
+        <div class="cfg-cols mb-4">
+          <div class="card"><div class="card-head"><h3>场景卡</h3><span class="card-head-sub">目标、人物、地点与未解线索</span></div><div class="card-body"><div class="card-body-inner" id="sceneList"></div></div></div>
+          <div class="card"><div class="card-head"><h3>场景详情与回顾</h3><span class="card-head-sub">来源撤回后会明确标旧</span></div><div class="card-body"><div class="card-body-inner" id="sceneDetail"></div></div></div>
+        </div>
+        <div class="card mb-4"><div class="card-head"><h3>剧情账本</h3><span class="card-head-sub">待确认、冲突与演进链</span></div><div class="card-body"><div class="card-body-inner">
+          <div class="table-wrap"><table class="data"><thead><tr><th>类型 / ID</th><th>事实内容与知悉范围</th><th>状态</th><th>置信度</th><th>时间</th><th>操作</th></tr></thead><tbody id="ledgerBody"><tr><td colspan="6" class="t3 tc">选择会话后加载</td></tr></tbody></table></div>
+          <div class="pager mt-3"><span class="pager-info" id="ledgerPageInfo"></span><div class="pager-nav"><button type="button" class="btn btn--gray" id="ledgerPrev" data-action="narrative-ledger-page" data-value="-1">上一页</button><button type="button" class="btn btn--gray" id="ledgerNext" data-action="narrative-ledger-page" data-value="1">下一页</button></div></div>
+        </div></div></div>
+        <div class="card"><div class="card-head"><h3>剧情时间线</h3><span class="card-head-sub">事实、场景、回顾与原始证据</span></div><div class="card-body"><div class="card-body-inner" id="timelineList"></div></div></div>
+      </div>
+    </section>
+
     <!-- ───── 会话组与后台任务（M7 / M3）───── -->
     <section class="tab-pane" id="pane-groups" role="region" aria-label="会话组">
       <div class="page-head-bar"><div class="page-head-bar-inner">
@@ -788,7 +819,7 @@
           <div class="usage-filter-grid">
             <label class="usage-filter"><span>时间范围</span><select class="field" id="usage-days"><option value="1">近 24 小时</option><option value="7" selected>近 7 天</option><option value="30">近 30 天</option><option value="366">保留期内全部</option></select></label>
             <label class="usage-filter"><span>会话 / 组</span><select class="field" id="usage-scope"><option value="">全部会话</option></select></label>
-            <label class="usage-filter"><span>用途</span><select class="field" id="usage-purpose"><option value="">全部用途</option><option value="main">主回复</option><option value="decision_probe">决策连通性测试</option><option value="decision">剧情决策</option><option value="status_extract">状态提取</option><option value="memory_summary">单轮摘要</option><option value="context_summary">多轮摘要</option><option value="context_compact">上下文压缩</option><option value="reflection">闲时反思</option><option value="knowledge_page_refresh">知识页刷新</option><option value="persona_convert">人格转换</option><option value="rerank">重排</option><option value="rerank_llm">模型重排</option><option value="embedding">向量化</option></select></label>
+            <label class="usage-filter"><span>用途</span><select class="field" id="usage-purpose"><option value="">全部用途</option><option value="main">主回复</option><option value="decision_probe">决策连通性测试</option><option value="decision">剧情决策</option><option value="status_extract">状态提取</option><option value="memory_summary">单轮摘要</option><option value="context_summary">多轮摘要</option><option value="context_compact">上下文压缩</option><option value="reflection">闲时反思</option><option value="knowledge_page_refresh">知识页刷新</option><option value="ledger_extract">账本候选抽取</option><option value="persona_convert">人格转换</option><option value="rerank">重排</option><option value="rerank_llm">模型重排</option><option value="embedding">向量化</option></select></label>
             <label class="usage-filter"><span>模型</span><input class="field" id="usage-model" placeholder="全部模型"></label>
             <label class="usage-filter"><span>供应商</span><input class="field" id="usage-provider" placeholder="全部供应商"></label>
             <label class="usage-filter"><span>角色卡</span><input class="field" id="usage-persona" placeholder="全部角色卡"></label>
@@ -907,6 +938,7 @@
               <button type="button" class="is-selected" data-target="sec-inject" aria-current="true">注入引擎</button>
               <button type="button" data-target="sec-statusbar">状态栏</button>
               <button type="button" data-target="sec-rag">RAG 与记忆</button>
+              <button type="button" data-target="sec-narrative">剧情工作台</button>
               <button type="button" data-target="sec-session">会话与输出</button>
               <button type="button" data-target="sec-usage-cache">用量与缓存</button>
               <button type="button" data-target="sec-system">系统与安全</button>
@@ -1349,6 +1381,25 @@
               </div>
             </div></div>
           </div>
+        </section>
+
+        <!-- ══ M8 剧情工作台 ══ -->
+        <section class="cfg-section" id="sec-narrative">
+          <div class="cfg-section-head"><h2>剧情工作台</h2><span class="cfg-section-sub">账本与场景默认不注入；自动候选抽取独立 opt-in</span></div>
+          <div class="card"><div class="card-head"><h3>叙事连续性</h3><span class="card-head-sub">关闭后数据仍保留，旧 RP 链路不受影响</span></div><div class="card-body"><div class="card-body-inner">
+            <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-narrative-ledger">注入已确认账本</label><div class="row-desc">pending、冲突、拒绝和已替代事实不会注入。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-narrative-ledger"><span class="switch-track"></span></label></div></div>
+            <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-narrative-scene">注入当前场景计划</label><div class="row-desc">目标与未解线索明确标为计划，不代表已经发生。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-narrative-scene"><span class="switch-track"></span></label></div></div>
+            <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-narrative-extract">自动单发候选抽取</label><div class="row-desc">额外模型调用，默认关闭；输出只进入待确认或冲突队列。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-narrative-extract"><span class="switch-track"></span></label></div></div>
+            <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-provider">抽取模型提供商</label><select class="field field--wide" id="c-narrative-provider"></select><span class="hint">留空沿用 RAG 摘要模型；未配置时不会发起请求。</span></div>
+            <div class="cfg-cols">
+              <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-timeout">抽取超时（秒）</label><input class="field" type="number" id="c-narrative-timeout" min="1" max="30" value="8"></div>
+              <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-idle">连续未抽取兜底轮数</label><input class="field" type="number" id="c-narrative-idle" min="1" max="100" value="8"></div>
+              <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-numeric">数值变化触发阈值</label><input class="field" type="number" id="c-narrative-numeric" min="0" step="0.1" value="5"></div>
+              <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-max-events">确认事实注入上限</label><input class="field" type="number" id="c-narrative-max-events" min="1" max="100" value="12"></div>
+            </div>
+            <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-signals">剧情信号词</label><textarea class="field field--wide" id="c-narrative-signals" rows="2"></textarea><span class="hint">竖线、逗号或换行分隔；只触发候选抽取，不自动确认。</span></div>
+            <div class="cfg-field" data-config-advanced hidden><label class="cfg-field-label" for="c-narrative-prompt-chars">账本与场景字符预算</label><input class="field" type="number" id="c-narrative-prompt-chars" min="200" max="20000" step="100" value="2400"></div>
+          </div></div></div>
         </section>
 
         <!-- ══ 4. 会话与输出 ══ -->

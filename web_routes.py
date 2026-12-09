@@ -60,6 +60,11 @@ _ALLOWED_CONFIG_KEYS: set = {
     ("usage", "retention_days"),
     ("usage", "max_records"),
     ("usage", "prices_json"),
+    ("narrative", "ledger_enabled"), ("narrative", "scene_enabled"),
+    ("narrative", "extract_enabled"), ("narrative", "extract_provider_id"),
+    ("narrative", "extract_timeout_seconds"), ("narrative", "idle_turns"),
+    ("narrative", "numeric_delta_threshold"), ("narrative", "signal_words"),
+    ("narrative", "max_injected_events"), ("narrative", "max_scene_prompt_chars"),
     ("cache", "enabled"),
     ("cache", "dynamic_to_user_tail"),
     ("cache", "stable_sampling"),
@@ -268,6 +273,10 @@ _MUTATING_ROUTES: frozenset = frozenset({
     "memory_page_save_pinned", "memory_page_refresh_task",
     "eval_cases", "eval_cases_save", "eval_cases_delete",
     "eval_run_task", "eval_snapshots",
+    # M8：剧情事实、来源日志、场景与时间线均为跨会话管理数据。
+    "narrative_scopes", "narrative_status", "narrative_timeline",
+    "ledger_list", "ledger_detail", "ledger_create", "ledger_review",
+    "scene_list", "scene_get", "scene_save", "scene_switch", "scene_end", "scene_clue",
 })
 
 # 新增写入口默认要求管理身份；只有这些既有 POST 查询明确按只读处理。
@@ -550,6 +559,21 @@ class QuillRoutes:
         _r(f"/{PLUGIN_NAME}/eval/cases/delete",  self.eval_cases_delete, ["POST"], "删除检索评估用例(管理员)")
         _r(f"/{PLUGIN_NAME}/eval/run_task",      self.eval_run_task,     ["POST"], "运行检索评估(管理员)")
         _r(f"/{PLUGIN_NAME}/eval/snapshots",     self.eval_snapshots,    ["GET"],  "检索评估快照(管理员)")
+
+        # ── M8 剧情账本与场景工作台 ──
+        _r(f"/{PLUGIN_NAME}/narrative/scopes", self.narrative_scopes, ["GET"], "剧情工作台会话范围(管理员)")
+        _r(f"/{PLUGIN_NAME}/narrative/status", self.narrative_status, ["GET"], "剧情工作台状态(管理员)")
+        _r(f"/{PLUGIN_NAME}/narrative/timeline", self.narrative_timeline, ["GET"], "剧情时间线(管理员)")
+        _r(f"/{PLUGIN_NAME}/ledger/list", self.ledger_list, ["GET"], "账本事实列表(管理员)")
+        _r(f"/{PLUGIN_NAME}/ledger/detail", self.ledger_detail, ["GET"], "账本事实与来源(管理员)")
+        _r(f"/{PLUGIN_NAME}/ledger/create", self.ledger_create, ["POST"], "手动创建确认事实(管理员)")
+        _r(f"/{PLUGIN_NAME}/ledger/review", self.ledger_review, ["POST"], "确认拒绝或替代事实(管理员)")
+        _r(f"/{PLUGIN_NAME}/scene/list", self.scene_list, ["GET"], "场景卡列表(管理员)")
+        _r(f"/{PLUGIN_NAME}/scene/get", self.scene_get, ["GET"], "场景详情与回顾(管理员)")
+        _r(f"/{PLUGIN_NAME}/scene/save", self.scene_save, ["POST"], "创建或编辑场景(管理员)")
+        _r(f"/{PLUGIN_NAME}/scene/switch", self.scene_switch, ["POST"], "切换当前场景(管理员)")
+        _r(f"/{PLUGIN_NAME}/scene/end", self.scene_end, ["POST"], "结束场景并生成回顾(管理员)")
+        _r(f"/{PLUGIN_NAME}/scene/clue", self.scene_clue, ["POST"], "更新场景线索状态(管理员)")
 
         # ── Provider 列表 (配置面板下拉) ──
         _r(f"/{PLUGIN_NAME}/provider/list",    self.provider_list,  ["GET"],    "列出可用模型提供商")
@@ -1853,6 +1877,312 @@ class QuillRoutes:
             _gen(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    # ── M8 剧情账本与场景工作台 ──────────────────────────────
+
+    @staticmethod
+    def _narrative_error(exc: ValueError):
+        """把存储层的受控校验错误映射为 HTTP 状态，不外泄内部异常。"""
+        message = str(exc) or "剧情数据操作失败"
+        lowered = message.lower()
+        if "不存在" in message:
+            status_code = 404
+        elif any(token in message for token in ("已变更", "冲突")) or any(
+                token in lowered for token in ("confirmed", "replace")):
+            status_code = 409
+        else:
+            status_code = 400
+        return error_response(message, status_code=status_code)
+
+    async def _narrative_call(self, work):
+        try:
+            return json_response(await work())
+        except ValueError as exc:
+            return self._narrative_error(exc)
+
+    @staticmethod
+    def _narrative_revision(value):
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            raise ValueError("expected_revision 必须是整数")
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("expected_revision 必须是整数") from None
+
+    @staticmethod
+    def _narrative_ids(data, *names):
+        values = [str(data.get(name, "") or "").strip() for name in names]
+        if not all(values):
+            raise ValueError("缺少必填参数：" + "、".join(names))
+        return values
+
+    @_api_handler
+    async def narrative_scopes(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+
+        async def read():
+            items = await store.scopes()
+            merged = {
+                (str(item.get("scope_id", "")), str(item.get("persona_id", "") or "")): item
+                for item in items if isinstance(item, dict)
+            }
+            state_manager = getattr(self.plugin, "state_manager", None)
+            resolver = getattr(self.plugin, "scope_resolver", None)
+            origins = state_manager.known_origins() if state_manager else ()
+            for origin in sorted(str(value) for value in origins):
+                if not origin:
+                    continue
+                scope_id = str(resolver.scope_for(origin)) if resolver else origin
+                persona_id = resolver.selected_persona(scope_id) if resolver else None
+                if not persona_id and state_manager:
+                    persona_id = await state_manager.get_persona_id(origin)
+                persona_id = str(persona_id or "")
+                key = (scope_id, persona_id)
+                if key not in merged:
+                    merged[key] = {
+                        "scope_id": scope_id,
+                        "persona_id": persona_id,
+                        "session_id": f"{scope_id}::{persona_id}" if persona_id else scope_id,
+                        "label": origin,
+                    }
+            return {"items": list(merged.values())}
+
+        return await self._narrative_call(read)
+
+    @_api_handler
+    async def narrative_status(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+
+        async def read():
+            scope_id, persona_id = self._narrative_ids(request.query, "scope_id", "persona_id")
+            pending = await store.list_events(
+                scope_id, persona_id, status="pending", page=1, per_page=1)
+            conflicts = await store.list_events(
+                scope_id, persona_id, status="conflict", page=1, per_page=1)
+            cfg = getattr(self.plugin, "config", None) or self.config
+            provider_id = str(
+                getattr(cfg, "narrative_extract_provider_id", "")
+                or getattr(cfg, "rag_llm_provider_id", "") or "")
+            service = getattr(self.plugin, "narrative_service", None)
+            health = service.health() if service is not None else {}
+            return {
+                "ledger_enabled": bool(getattr(cfg, "narrative_ledger_enabled", False)),
+                "scene_enabled": bool(getattr(cfg, "narrative_scene_enabled", False)),
+                "extract_enabled": bool(getattr(cfg, "narrative_extract_enabled", False)),
+                "extract_provider_id": provider_id,
+                "provider_configured": bool(provider_id),
+                "pending_count": int(pending.get("total", 0)),
+                "conflict_count": int(conflicts.get("total", 0)),
+                "health": health,
+            }
+
+        return await self._narrative_call(read)
+
+    @_api_handler
+    async def narrative_timeline(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+
+        async def read():
+            scope_id, persona_id = self._narrative_ids(request.query, "scope_id", "persona_id")
+            return await store.timeline(scope_id, persona_id)
+
+        return await self._narrative_call(read)
+
+    @_api_handler
+    async def ledger_list(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+
+        async def read():
+            scope_id, persona_id = self._narrative_ids(request.query, "scope_id", "persona_id")
+            return await store.list_events(
+                scope_id, persona_id,
+                status=request.query.get("status", ""),
+                page=request.query.get("page", 1),
+                per_page=request.query.get("per_page", 50),
+            )
+
+        return await self._narrative_call(read)
+
+    @_api_handler
+    async def ledger_detail(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+
+        async def read():
+            scope_id, persona_id, event_id = self._narrative_ids(
+                request.query, "scope_id", "persona_id", "event_id")
+            event = await store.get_event(scope_id, persona_id, event_id)
+            if event is None:
+                raise ValueError("事件不存在或当前角色不可见")
+            logs = event.pop("source_logs", [])
+            return {"event": event, "logs": logs}
+
+        return await self._narrative_call(read)
+
+    @_api_handler
+    async def ledger_create(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+        data = await _json_body()
+
+        async def create():
+            scope_id, persona_id = self._narrative_ids(data, "scope_id", "persona_id")
+            if any(key not in data for key in ("subject", "predicate", "object")):
+                raise ValueError("subject、predicate 与 object 不能为空")
+            allowed = ("kind", "subject", "predicate", "object", "known_by",
+                       "event_time", "story_time")
+            fields = {key: data[key] for key in allowed if key in data}
+            fields.setdefault("kind", "fact")
+            event = await store.add_event(
+                scope_id, persona_id, source="manual", status="confirmed", **fields)
+            return {"event": event}
+
+        return await self._narrative_call(create)
+
+    @_api_handler
+    async def ledger_review(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+        data = await _json_body()
+
+        async def review():
+            scope_id, persona_id, event_id = self._narrative_ids(
+                data, "scope_id", "persona_id", "event_id")
+            expected_revision = self._narrative_revision(data.get("expected_revision"))
+            event = await store.review_event(
+                scope_id, persona_id, event_id, data.get("action"),
+                expected_revision=expected_revision,
+                replace_event_id=data.get("replace_event_id"),
+            )
+            return {"event": event}
+
+        return await self._narrative_call(review)
+
+    @_api_handler
+    async def scene_list(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+
+        async def read():
+            scope_id, persona_id = self._narrative_ids(request.query, "scope_id", "persona_id")
+            result = await store.list_scenes(scope_id, persona_id)
+            result["current_scene"] = await store.current_scene(scope_id, persona_id)
+            return result
+
+        return await self._narrative_call(read)
+
+    @_api_handler
+    async def scene_get(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+
+        async def read():
+            scope_id, persona_id, scene_id = self._narrative_ids(
+                request.query, "scope_id", "persona_id", "scene_id")
+            scene = await store.get_scene(scope_id, persona_id, scene_id)
+            if scene is None:
+                raise ValueError("场景不存在")
+            recap = await store.get_recap(scope_id, persona_id, scene_id)
+            return {"scene": scene, "recap": recap}
+
+        return await self._narrative_call(read)
+
+    @_api_handler
+    async def scene_save(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+        data = await _json_body()
+
+        async def save():
+            scene = data.get("scene")
+            if not isinstance(scene, dict):
+                raise ValueError("scene 必须是对象")
+            scene = dict(scene)
+            body_scope = data.get("scope_id")
+            body_persona = data.get("persona_id")
+            scene_scope = scene.pop("scope_id", None)
+            scene_persona = scene.pop("persona_id", None)
+            if body_scope is not None and scene_scope is not None and str(body_scope) != str(scene_scope):
+                raise ValueError("请求体与场景的 scope_id 不一致")
+            if body_persona is not None and scene_persona is not None and str(body_persona) != str(scene_persona):
+                raise ValueError("请求体与场景的 persona_id 不一致")
+            scope_id, persona_id = self._narrative_ids(
+                {"scope_id": body_scope if body_scope is not None else scene_scope,
+                 "persona_id": body_persona if body_persona is not None else scene_persona},
+                "scope_id", "persona_id")
+            expected_revision = self._narrative_revision(scene.pop("revision", None))
+            saved = await store.save_scene(
+                scope_id, persona_id, scene=scene, expected_revision=expected_revision)
+            return {"scene": saved}
+
+        return await self._narrative_call(save)
+
+    @_api_handler
+    async def scene_switch(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+        data = await _json_body()
+
+        async def switch():
+            scope_id, persona_id, scene_id = self._narrative_ids(
+                data, "scope_id", "persona_id", "scene_id")
+            scene = await store.switch_scene(
+                scope_id, persona_id, scene_id,
+                expected_revision=self._narrative_revision(data.get("expected_revision")))
+            return {"scene": scene}
+
+        return await self._narrative_call(switch)
+
+    @_api_handler
+    async def scene_end(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+        data = await _json_body()
+
+        async def end():
+            scope_id, persona_id, scene_id = self._narrative_ids(
+                data, "scope_id", "persona_id", "scene_id")
+            recap = await store.end_scene(
+                scope_id, persona_id, scene_id,
+                expected_revision=self._narrative_revision(data.get("expected_revision")))
+            return {"recap": recap}
+
+        return await self._narrative_call(end)
+
+    @_api_handler
+    async def scene_clue(self):
+        store = getattr(self.plugin, 'ledger_store', None)
+        if store is None:
+            return error_response("剧情账本暂不可用", status_code=503)
+        data = await _json_body()
+
+        async def update():
+            scope_id, persona_id, scene_id, clue_id = self._narrative_ids(
+                data, "scope_id", "persona_id", "scene_id", "clue_id")
+            scene = await store.set_clue_status(
+                scope_id, persona_id, scene_id, clue_id, data.get("status"),
+                expected_revision=self._narrative_revision(data.get("expected_revision")))
+            return {"scene": scene}
+
+        return await self._narrative_call(update)
 
     # ── Provider List ─────────────────────────────────────────
 
