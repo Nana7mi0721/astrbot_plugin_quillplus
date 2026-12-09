@@ -53,7 +53,7 @@ def compute_delta(before: dict | None, after: dict | None) -> dict:
             added.append(name)
         elif key not in after:
             removed.append(name)
-        if old == new:
+        if isinstance(old, bool) is isinstance(new, bool) and old == new:
             continue
         old_num, new_num = _number(old), _number(new)
         if old_num is not None and new_num is not None:
@@ -82,10 +82,14 @@ def detect_trigger(before: dict | None, after: dict | None, text: str = "",
     """只报告抽取触发原因；实际调用时机、超时与计费由上层编排。"""
     delta = compute_delta(before, after)
     reasons: list[str] = []
-    try:
-        threshold = max(0.0, float(numeric_threshold))
-    except (TypeError, ValueError):
+    if isinstance(numeric_threshold, bool):
         threshold = 5.0
+    else:
+        try:
+            parsed_threshold = float(numeric_threshold)
+            threshold = max(0.0, parsed_threshold) if math.isfinite(parsed_threshold) else 5.0
+        except (TypeError, ValueError, OverflowError):
+            threshold = 5.0
     if any(item["abs_delta"] >= threshold for item in delta["numeric"].values()):
         reasons.append("numeric_change")
     if delta["discrete"]:
@@ -199,11 +203,83 @@ def parse_extraction(text: str) -> list[dict]:
     return events
 
 
+def validate_narrative_setting(group: str, key: str, value: Any) -> str | None:
+    """M8 配置写前校验，共用于单项和批量保存，避免脏值与 NaN/Inf 落盘。"""
+    if group != "narrative":
+        return None
+    if key in ("ledger_enabled", "scene_enabled", "extract_enabled"):
+        if not isinstance(value, bool):
+            return f"配置项 narrative.{key} 必须是布尔值"
+        return None
+    if key == "extract_provider_id":
+        if value is not None and (not isinstance(value, str) or len(value) > 200):
+            return "抽取模型提供商 ID 必须为不超过 200 字符的文本"
+        return None
+    if key == "signal_words":
+        if value is not None and (not isinstance(value, str) or len(value) > 4000):
+            return "剧情信号词必须为不超过 4000 字符的文本"
+        return None
+    int_bounds = {
+        "extract_timeout_seconds": (1, 30, "抽取超时必须在 1–30 秒之间"),
+        "idle_turns": (1, 100, "连续未抽取兜底轮数必须在 1–100 之间"),
+        "max_injected_events": (1, 100, "每轮确认事实注入上限必须在 1–100 之间"),
+        "max_scene_prompt_chars": (200, 20000, "账本与场景字符预算必须在 200–20000 之间"),
+    }
+    if key in int_bounds:
+        lo, hi, msg = int_bounds[key]
+        if isinstance(value, bool) or value is None:
+            return msg
+        try:
+            num = float(value)
+            if not math.isfinite(num) or not num.is_integer():
+                return msg
+            ival = int(num)
+        except (TypeError, ValueError, OverflowError):
+            return msg
+        if not (lo <= ival <= hi):
+            return msg
+        return None
+    if key == "numeric_delta_threshold":
+        if isinstance(value, bool) or value is None:
+            return "数值变化触发阈值必须为非负有限数值"
+        try:
+            fval = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return "数值变化触发阈值必须为非负有限数值"
+        if not math.isfinite(fval) or fval < 0 or fval > 1_000_000_000:
+            return "数值变化触发阈值必须为 0–1000000000 之间的有限数值"
+        return None
+    return None
+
+
+def _truncate_line(line: str, limit: int) -> str:
+    if limit <= 0:
+        return ""
+    if len(line) <= limit:
+        return line
+    return (line[:limit - 1].rstrip() + "…") if limit > 1 else line[:limit]
+
+
 def format_narrative_prompt(events: list[dict] | None, scene: dict | None = None,
                             budget_chars: int = 2400) -> str:
-    """权威事实与场景计划分区，预算内优先保留最新确认事实。"""
+    """权威事实与场景计划分区，预算内先保闭合标签与当前场景，再按整条装配最新确认事实。"""
+    if isinstance(budget_chars, bool):
+        budget = 0
+    else:
+        try:
+            budget = max(0, int(budget_chars or 0))
+        except (TypeError, ValueError, OverflowError):
+            budget = 2400
+    open_tag = "<narrative_ledger>"
+    facts_header = "[已确认事实：不是计划或推测]"
+    close_tag = "</narrative_ledger>"
+    if budget < len(open_tag) + 1 + len(close_tag):
+        return ""
+
     facts: list[str] = []
-    for event in reversed(events or []):
+    for event in (events or []):
+        if not isinstance(event, dict):
+            continue
         if event.get("status", "confirmed") != "confirmed" or event.get("superseded_by"):
             continue
         event_id = _bounded(event.get("event_id"), 80)
@@ -213,32 +289,79 @@ def format_narrative_prompt(events: list[dict] | None, scene: dict | None = None
             f"{_bounded(event.get('predicate'), 500)} "
             f"{_bounded(event.get('object'))}{ref}"
         )
-    facts.reverse()
-    blocks = ["<narrative_ledger>", "[已确认事实：不是计划或推测]"]
-    blocks.extend(facts or ["（无）"])
+
+    scene_lines: list[str] = []
     if scene:
-        blocks.append("[当前场景：以下均为计划，不代表已经发生]")
-        blocks.append(f"场景：{_bounded(scene.get('title') or scene.get('scene_id'), 500)}")
+        scene_lines.append("[当前场景：以下均为计划，不代表已经发生]")
+        scene_lines.append(f"场景：{_bounded(scene.get('title') or scene.get('scene_id'), 500)}")
         for label, key in (("地点（设定）", "location"), ("剧情时间（设定）", "story_time"),
                            ("视角（计划）", "pov"), ("目标（计划）", "goal"),
                            ("进入条件（计划）", "entry_condition"),
                            ("完成条件（计划）", "completion_condition")):
             value = _bounded(scene.get(key))
             if value:
-                blocks.append(f"{label}：{value}")
+                scene_lines.append(f"{label}：{value}")
         unresolved = []
         for clue in scene.get("clues") or []:
             if isinstance(clue, str):
                 clue = {"text": clue, "status": "open"}
             if isinstance(clue, dict) and str(clue.get("status", "open")).lower() not in (
                     "resolved", "completed", "done", "closed"):
-                unresolved.append(_bounded(clue.get("text") or clue.get("title"), 1000))
+                clue_text = _bounded(clue.get("text") or clue.get("title"), 1000)
+                if clue_text:
+                    unresolved.append(clue_text)
         if unresolved:
-            blocks.append("未收束线索（计划，不是事实）：" + "；".join(unresolved))
-    blocks.append("</narrative_ledger>")
-    result = "\n".join(blocks)
-    budget = max(0, int(budget_chars or 0))
-    return result[:budget].rstrip() if len(result) > budget else result
+            scene_lines.append("未收束线索（计划，不是事实）：" + "；".join(unresolved))
+
+    # P1-4：扣除头尾 XML 标签后为 [当前场景] 预留预算，剩余空间按整条事实装配，
+    # 绝不字符硬切截断 </narrative_ledger> 或裁掉 [当前场景]。
+    inner_budget = budget - len(open_tag) - len(close_tag) - 2
+    if inner_budget < len(facts_header):
+        return f"{open_tag}\n{close_tag}"
+
+    min_facts_block = len(facts_header) + 1 + len("（无）")
+    packed_scene: list[str] = []
+    scene_chars = 0
+    if scene_lines:
+        full_scene_budget = inner_budget - min_facts_block - 1
+        if full_scene_budget > 0:
+            if facts:
+                # 场景正文极长时保留场景头与标题，避免单块把已确认事实全部挤光。
+                scene_head_min = len(scene_lines[0]) + (1 + len(scene_lines[1]) if len(scene_lines) > 1 else 0)
+                max_scene_budget = min(full_scene_budget, max(inner_budget // 2, scene_head_min))
+            else:
+                max_scene_budget = full_scene_budget
+            for line in scene_lines:
+                sep = 1 if packed_scene else 0
+                if scene_chars + sep + len(line) <= max_scene_budget:
+                    packed_scene.append(line)
+                    scene_chars += sep + len(line)
+                else:
+                    rem = max_scene_budget - scene_chars - sep
+                    if rem >= 8:
+                        packed_scene.append(_truncate_line(line, rem))
+                        scene_chars += sep + len(packed_scene[-1])
+                    break
+
+    scene_overhead = (1 + scene_chars) if packed_scene else 0
+    facts_budget = inner_budget - len(facts_header) - scene_overhead
+    packed_facts: list[str] = []
+    facts_chars = 0
+    for line in facts:
+        needed = 1 + len(line)
+        if facts_chars + needed <= facts_budget:
+            packed_facts.append(line)
+            facts_chars += needed
+        else:
+            break
+    if not packed_facts:
+        if facts and facts_budget >= 1 + 8:
+            packed_facts.append(_truncate_line(facts[0], facts_budget - 1))
+        elif facts_budget >= 1 + len("（无）"):
+            packed_facts.append("（无）")
+
+    blocks = [open_tag, facts_header, *packed_facts, *packed_scene, close_tag]
+    return "\n".join(blocks)
 
 
 def _event_recap_item(event: dict) -> dict:

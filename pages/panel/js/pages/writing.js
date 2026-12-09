@@ -76,9 +76,10 @@ async function loadWR(_retried) {
     const data = await api("/wr/list?" + params.toString());
     const lint=$('[data-action="wr-lint"]');
     if(lint){
-      const badge = data.repair_pending ? ` <span class="badge badge--orange">${data.repair_pending}</span>` : "";
+      const repairPending = Math.max(0, Number(data.repair_pending) || 0);
+      const badge = repairPending ? ` <span class="badge badge--orange">${repairPending}</span>` : "";
       lint.innerHTML=`<svg class="icon icon--sm" aria-hidden="true"><use href="#i-shield"/></svg>素材体检${badge}`;
-      lint.title=data.repair_pending?`有 ${data.repair_pending} 条素材待核对确认`:"检查关键词冲突与控制指令";
+      lint.title=repairPending?`有 ${repairPending} 条素材待核对确认`:"检查关键词冲突与控制指令";
     }
     wrState.entries = data.items || [];
     wrState.total = data.total || 0;
@@ -575,7 +576,7 @@ async function openWRLint() {
       </div>`).join("")||'<p class="fs-13 t3 mb-3">没有待确认的流程素材。</p>'}
       <div class="toolbar mb-4"><button type="button" class="btn btn--destructive-tinted" data-action="wr-repair-selected" ${!wrLintRows.length||wrRepairFlight?"disabled":""}>备份并停用所选…</button><button type="button" class="btn btn--gray" data-action="wr-lint">重新体检</button></div>
       <h3 class="mb-2">匹配与内容检查</h3>
-      <div class="table-wrap"><table class="data"><thead><tr><th>条目</th><th>问题</th><th>状态</th><th style="width:68px">操作</th></tr></thead><tbody>${(data.issues||[]).map(x=>`<tr><td title="${esc(x.entry_id)}">${esc(x.name || nameById[x.entry_id] || x.entry_id)}</td><td><span class="badge badge--yellow">${esc(labels[x.code]||x.code)}</span>${x.keyword ? ` <span class="tag">${esc(x.keyword)}</span>` : ""}</td><td><span class="badge ${x.enabled ? "badge--green" : "badge--off"}">${x.enabled ? "已启用" : "已停用"}</span></td><td><button type="button" class="btn btn--sm btn--gray" data-action="wr-lint-edit" data-eid="${esc(x.entry_id)}">编辑</button></td></tr>`).join("")||'<tr><td colspan="4" class="t3 tc">未发现问题</td></tr>'}</tbody></table></div>`;
+      <div class="table-wrap"><table class="data"><thead><tr><th>条目</th><th>问题</th><th>状态</th><th class="w-76">操作</th></tr></thead><tbody>${(data.issues||[]).map(x=>`<tr><td title="${esc(x.entry_id)}">${esc(x.name || nameById[x.entry_id] || x.entry_id)}</td><td><span class="badge badge--yellow">${esc(labels[x.code]||x.code)}</span>${x.keyword ? ` <span class="tag">${esc(x.keyword)}</span>` : ""}</td><td><span class="badge ${x.enabled ? "badge--green" : "badge--off"}">${x.enabled ? "已启用" : "已停用"}</span></td><td><button type="button" class="btn btn--sm btn--gray" data-action="wr-lint-edit" data-eid="${esc(x.entry_id)}">编辑</button></td></tr>`).join("")||'<tr><td colspan="4" class="t3 tc">未发现问题</td></tr>'}</tbody></table></div>`;
   } catch(error) { if(epoch===wrLintEpoch&&scrim.classList.contains("is-open")&&S._modalMode==="wr-lint")$("#modalBody").textContent="检查失败："+error.message; }
 }
 

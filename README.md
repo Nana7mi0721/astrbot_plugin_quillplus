@@ -296,6 +296,7 @@ pip install "faiss-cpu>=1.8.0" "numpy>=1.24.0" "aiosqlite>=0.19.0"
   - <kbd>Alt</kbd> + <kbd>8</kbd>：模型用量
   - <kbd>Alt</kbd> + <kbd>9</kbd>：注入诊断
   - <kbd>Alt</kbd> + <kbd>0</kbd>：系统配置与备份
+  - 侧边栏「知识系统 → 剧情工作台」：剧情账本、场景卡、场景回顾与时间线（第 11 个面板页）
 
 ---
 
@@ -402,6 +403,13 @@ pip install "faiss-cpu>=1.8.0" "numpy>=1.24.0" "aiosqlite>=0.19.0"
 | **压缩与缓存 (compression/cache)** | `compression.enabled`| `false`| 上下文自动压缩开关 |
 | | `compression.max_tokens`| `32000` | 触发压缩的文本估算 Token 上限 |
 | | `cache.enabled` | `false`| 稳定提示词缓存布局开关（提升提供商缓存命中率） |
+| **剧情工作台 (narrative)** | `ledger_enabled` | `false` | 启用已确认账本注入（关闭后保留数据与面板离线管理） |
+| | `scene_enabled` | `false` | 启用当前场景计划注入（目标与未解线索明确标为计划） |
+| | `extract_enabled` | `false` | 启用单发候选抽取（额外模型调用，结果一律进入人工审核） |
+| | `extract_provider_id` | `""` | 账本抽取模型 Provider ID（留空沿用记忆摘要模型） |
+| | `signal_words` | 预设 8 词 | 剧情信号词（`离开\|抵达\|获得\|失去\|受伤\|约定\|完成\|揭露`），触发候选抽取 |
+| | `idle_turns` / `numeric_delta_threshold` | `8` / `5` | 连续未抽取兜底轮数与状态栏数值变化触发阈值 |
+| | `max_injected_events` / `max_scene_prompt_chars` | `12` / `2400` | 每轮确认事实注入上限与账本/场景字符预算 |
 | **诊断追踪 (trace)** | `enabled` | `true` | 注入诊断追踪开关（纯内存 ring-buffer，重启即清） |
 
 ---

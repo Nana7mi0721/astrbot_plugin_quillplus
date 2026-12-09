@@ -1588,40 +1588,58 @@ async def handle_llm_request(
         event, req, user_input, persona_data, dynamic_prompt, inject_stats
     )
     _cache_rag_text = dynamic_prompt[_dyn_len_pre_rag:]
-    # M8：账本与场景在 RAG 之后、总预算之前装配；失败只降级本扩展。
+    # P1-5：在追加 M8 叙事段之前立刻定格 RAG 耗时与长度，避免零 RAG 轮误报 rag_dynamic、
+    # 或把叙事账本字符与耗时重复记到 RAG 账上。
+    _rag_ms = int((time.perf_counter() - _t_rag0) * 1000)
+    _trace_note(plugin, target_id, lambda t: [
+        setattr(m, "stage_ms", _rag_ms) for m in t.module_results
+        if m.module in ("rag_doc", "memory", "core_memory")
+    ])
+    # 立刻定格「步 17 是否追加了内容」——后续叙事账本与步 18 触发日志同样会增长
+    # dynamic_prompt，晚比会把无 RAG 轮误标成 rag_dynamic。
+    _rag_appended = len(dynamic_prompt) > _dyn_len_pre_rag
+    # M1b-Fix P1-c：同时定格步 17 **末尾长度**——预览里 rag_dynamic 段的
+    # 字符量以它为分母（晚于此处再比，叙事账本/触发日志会被算成 RAG 字符，
+    # 预览超预算误报；步 18.5 若裁剪，差异由 truncation_events 解释）。
+    _dyn_len_after_rag = len(dynamic_prompt)
+
+    # M8：账本与场景在 RAG 之后、总预算之前装配；失败只降级本扩展，独立计时并如实记 ok/error。
     _narrative = {"text": "", "event_count": 0, "scene_id": None}
+    _narrative_ok = True
+    _narrative_err = None
+    _t_nar0 = time.perf_counter()
     try:
         service = getattr(plugin, "narrative_service", None)
         if service is not None:
             _narrative = await service.prompt(turn)
     except Exception as exc:
-        logger.warning("[Quill Ledger] 叙事工作集读取失败（%s），旧 RP 注入继续", type(exc).__name__)
+        _narrative_ok = False
+        _narrative_err = type(exc).__name__
+        logger.warning("[Quill Ledger] 叙事工作集读取失败（%s），旧 RP 注入继续", _narrative_err)
+    _narrative_ms = int((time.perf_counter() - _t_nar0) * 1000)
     _narrative_text = str(_narrative.get("text") or "")
-    _narrative_appended = bool(_narrative_text)
+    _narrative_block = ("\n\n" + _narrative_text) if _narrative_text else ""
+    _narrative_appended = bool(_narrative_block)
     if _narrative_appended:
-        dynamic_prompt += "\n\n" + _narrative_text
+        dynamic_prompt += _narrative_block
+    _nar_cfg_enabled = bool(
+        getattr(plugin.config, "narrative_ledger_enabled", False)
+        or getattr(plugin.config, "narrative_scene_enabled", False)
+    )
+    _nar_degraded = (
+        "error" if not _narrative_ok
+        else ("disabled" if not _nar_cfg_enabled else (None if _narrative_appended else "empty"))
+    )
     _trace_note(plugin, target_id, lambda t: t.module_results.append(
         _trace_mod.TraceModuleResult(
-            module="narrative_ledger", ok=True,
-            degraded="disabled" if not _narrative_appended else None,
+            module="narrative_ledger", ok=_narrative_ok, error=_narrative_err,
+            degraded=_nar_degraded, stage_ms=_narrative_ms,
             hits=int(_narrative.get("event_count") or 0) + int(bool(_narrative.get("scene_id"))),
             items=([{"source_ref": "ledger:confirmed", "score_or_kw": f"{_narrative.get('event_count', 0)} 条"}]
                    if _narrative.get("event_count") else []) +
                   ([{"source_ref": "scene:" + str(_narrative.get("scene_id")),
                      "score_or_kw": "当前场景计划"}] if _narrative.get("scene_id") else []),
         )))
-    _rag_ms = int((time.perf_counter() - _t_rag0) * 1000)
-    _trace_note(plugin, target_id, lambda t: [
-        setattr(m, "stage_ms", _rag_ms) for m in t.module_results
-        if m.module in ("rag_doc", "memory", "core_memory")
-    ])
-    # 立刻定格「步 17 是否追加了内容」——步 18 触发日志同样会增长
-    # dynamic_prompt，晚比会把纯触发日志轮误标成 rag_dynamic。
-    _rag_appended = len(dynamic_prompt) > _dyn_len_pre_rag
-    # M1b-Fix P1-c：同时定格步 17 **末尾长度**——预览里 rag_dynamic 段的
-    # 字符量以它为分母（晚于此处再比，步 18 触发日志会被算成 RAG 字符，
-    # 预览超预算误报；步 18.5 若裁剪，差异由 truncation_events 解释）。
-    _dyn_len_after_rag = len(dynamic_prompt)
 
     # ── 世界书触发日志（M1a-Fix 1.3：items 明细不再受 worldbook_show_log
     # 门控——那只是「拼进 dynamic_prompt」的开关，面板命中明细是诊断数据，
@@ -1704,8 +1722,11 @@ async def handle_llm_request(
                     "dropped_chars": len(_trig_block),
                 })
                 _overflow -= len(_trig_block)
-            if _overflow > 0 and len(dynamic_prompt) > _dyn_len_pre_rag:
-                _rag_block = dynamic_prompt[_dyn_len_pre_rag:]
+            # P1-5：分块裁剪——只裁步 17 的 RAG 段，不把其后的 M8 叙事账本并入 RAG 尾切；
+            # 若 RAG 裁至核心记忆下限仍超预算，再整块撤回叙事账本，避免半开 </narrative_ledger>。
+            if _overflow > 0 and _dyn_len_after_rag > _dyn_len_pre_rag:
+                _rag_block = dynamic_prompt[_dyn_len_pre_rag:_dyn_len_after_rag]
+                _nar_tail = _narrative_block if _narrative_appended else ""
                 _marker = "\n\n...[RAG 上下文已按预算截断]"
                 _keep = max(0, len(_rag_block) - _overflow - len(_marker))
                 _floor = 0
@@ -1722,12 +1743,11 @@ async def handle_llm_request(
                     # 超过标记长度才贴标记；否则保留下限段、不贴标记，事件
                     # 记 core_memory_floor_reached（预算仍超，守卫已尽力）。
                     _floor_capped = len(_rag_block) - len(_kept) <= len(_marker)
-                    if not _floor_capped:
-                        dynamic_prompt = (
-                            dynamic_prompt[:_dyn_len_pre_rag] + _kept + _marker
-                        )
-                    else:
-                        dynamic_prompt = dynamic_prompt[:_dyn_len_pre_rag] + _kept
+                    _new_rag = (_kept + _marker) if not _floor_capped else _kept
+                    dynamic_prompt = (
+                        dynamic_prompt[:_dyn_len_pre_rag] + _new_rag + _nar_tail
+                    )
+                    _overflow -= (len(_rag_block) - len(_new_rag))
                     _trim_event = {
                         "where": "post_rag_guard", "kind": "rag_tail_trimmed",
                         "dropped_chars": len(_rag_block) - len(_kept),
@@ -1751,6 +1771,14 @@ async def handle_llm_request(
                             if name and name not in _kept_src:
                                 _kept_src.append(name)
                         inject_stats["doc_sources"] = _kept_src
+            if _overflow > 0 and _narrative_appended:
+                dynamic_prompt = dynamic_prompt[: len(dynamic_prompt) - len(_narrative_block)]
+                _narrative_appended = False
+                _guard_events.append({
+                    "where": "post_rag_guard", "kind": "narrative_ledger_withdrawn",
+                    "dropped_chars": len(_narrative_block),
+                })
+                _overflow -= len(_narrative_block)
     if _guard_events:
         _trace_note(plugin, target_id, lambda t: (
             t.truncation_events.extend(_guard_events),

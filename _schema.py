@@ -64,7 +64,7 @@ REQUIRED_TABLES['memory'].update({
                      'kind','subject','predicate','object','confidence','status',
                      'known_by_json','superseded_by','event_time','story_time',
                      'recorded_at','extractor_version','scope_revision','revision'},
-    'scenes':{'scene_id','title','scope_id','persona_id','story_time','location',
+    'scenes':{'scene_id','title','scope_id','persona_id','session_id','story_time','location',
               'participants_json','pov','goal','clues_json','entry_condition',
               'completion_condition','refs_json','status','start_revision','revision'},
     'scene_recaps':{'recap_id','scene_id','scope_id','persona_id','source_refs_json',

@@ -1,7 +1,7 @@
 import { loadTasks } from "./tasks.js";
 import { closeGroupRecent, loadGroups } from "./groups.js";
 import { loadUsage, disposeUsage } from "./usage.js";
-import { loadNarrative, onNarrativeScopeChange } from "./ledger.js";
+import { loadNarrative } from "./ledger.js";
 import { disposeTrace } from "./trace.js";
 /* pages/config.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "../state.js";

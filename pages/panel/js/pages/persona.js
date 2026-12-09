@@ -156,8 +156,8 @@ function syncExtList(sys) {
   const mode = modeSel.value;
   const isCustom = mode === "custom";
   const group = list.closest(".form-group");
-  const searchWrap = group?.querySelector(`label.search:has([data-ext-filter="pf-${sys}-list"])`) ||
-    group?.querySelector(`[data-ext-filter="pf-${sys}-list"]`)?.closest("label.search");
+  // P2-8：不使用 :has() 选择器，兼容旧版 WebView 防止 querySelector 抛 DOMException。
+  const searchWrap = group?.querySelector(`[data-ext-filter="pf-${sys}-list"]`)?.closest("label.search");
   if (searchWrap) searchWrap.hidden = !isCustom;
   list.hidden = !isCustom;
   list.classList.toggle("is-disabled", !isCustom);

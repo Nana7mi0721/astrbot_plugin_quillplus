@@ -1026,6 +1026,12 @@ table.data tbody tr:focus-within td.cell-actions { opacity: 1; }
 }
 /* 工具栏内的搜索框可收缩：优先保证按钮不被挤到第二行 */
 .toolbar > .search { min-width: min(120px, 100%); flex: 0 1 auto; }
+/* P3-7：剧情工作台会话范围下拉框限定宽度上限，防止长会话名把工具栏顶宽 */
+#narrativeScope,
+#pane-narrative .toolbar > .sel-wrap {
+  min-width: min(220px, 100%);
+  max-width: min(360px, 100%);
+}
 /* 主搜索框（素材库）：它是工具栏里最重要的控件，应当优先吃剩余空间。
    收缩下限 240px 是按 placeholder「搜索关键词、分类、内容」实测的完整
    宽度（11 个全角字 ≈ 154px + 左右内边距 56px + 余量）——低于它

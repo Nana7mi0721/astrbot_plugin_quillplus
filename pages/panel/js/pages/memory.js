@@ -142,16 +142,16 @@ async function loadMemoryBrowser() {
         </td>
         <td class="fs-12 t3 nowrap">${esc(fmtTime(m.timestamp))}</td>
         <td class="cell-actions">
-          <button type="button" class="icon-btn ${isCore ? "is-core-star" : ""}" data-action="mem-pin" data-id="${m.id}" data-core="${isCore ? "1" : "0"}"
+          <button type="button" class="icon-btn ${isCore ? "is-core-star" : ""}" data-action="mem-pin" data-id="${esc(m.id)}" data-core="${isCore ? "1" : "0"}"
             aria-pressed="${isCore ? "true" : "false"}"
             title="${isCore ? "核心记忆（每轮固定带入）· 点击取消" : "设为核心记忆（每轮固定带入）"}" aria-label="${isCore ? "取消核心记忆" : "设为核心记忆"}">
             <svg class="icon icon--sm" aria-hidden="true"><use href="#i-star"/></svg>
           </button>
-          <button type="button" class="btn btn--sm btn--gray" data-action="mem-detail" data-id="${m.id}">详情</button>
-          <button type="button" class="btn btn--sm btn--gray" data-action="mem-source" data-id="${m.id}" title="查看原始对话来源">来源</button>
-          ${!isCore && m.status !== "archived" ? `<button type="button" class="btn btn--sm btn--gray" data-action="mem-archive" data-id="${m.id}">归档</button>` : ""}
-          ${!isCore && m.status !== "active" ? `<button type="button" class="btn btn--sm btn--gray" data-action="mem-restore" data-id="${m.id}">恢复</button>` : ""}
-          <button type="button" class="icon-btn icon-btn--danger" data-action="mem-delete" data-id="${m.id}" title="删除记忆" aria-label="删除记忆">
+          <button type="button" class="btn btn--sm btn--gray" data-action="mem-detail" data-id="${esc(m.id)}">详情</button>
+          <button type="button" class="btn btn--sm btn--gray" data-action="mem-source" data-id="${esc(m.id)}" title="查看原始对话来源">来源</button>
+          ${!isCore && m.status !== "archived" ? `<button type="button" class="btn btn--sm btn--gray" data-action="mem-archive" data-id="${esc(m.id)}">归档</button>` : ""}
+          ${!isCore && m.status !== "active" ? `<button type="button" class="btn btn--sm btn--gray" data-action="mem-restore" data-id="${esc(m.id)}">恢复</button>` : ""}
+          <button type="button" class="icon-btn icon-btn--danger" data-action="mem-delete" data-id="${esc(m.id)}" title="删除记忆" aria-label="删除记忆">
             <svg class="icon icon--sm" aria-hidden="true"><use href="#i-trash"/></svg>
           </button>
         </td>

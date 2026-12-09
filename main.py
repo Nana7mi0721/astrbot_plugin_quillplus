@@ -477,6 +477,9 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
         self.rag_retriever = None
         self.rag_kb_source = None  # AstrBot 内置知识库源（无自建句柄，仅引用）
         self.rag_doc_groups = None  # 插件文档分组的元数据存储（JSON）
+        # P1-7：显式初始化 M8 组件，避免记忆库不可用或恢复关闭期抛 AttributeError。
+        self.ledger_store = None
+        self.narrative_service = None
 
         logger.info(f"[Quill] 插件构造完成 | {self.config}")
 
@@ -851,6 +854,10 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 from .quill_rag.ledger_store import LedgerStore
                 from .interfaces.narrative import NarrativeService
                 self.ledger_store = LedgerStore(memory_store)
+                # P2-6：启动或恢复后收敛上次中断残留的 running 抽取记录。
+                recovered = await self.ledger_store.recover_orphaned_runs()
+                if recovered:
+                    logger.info("[Quill Ledger] 已收敛 %d 条残留 running 抽取记录", recovered)
                 self.narrative_service = NarrativeService(self, self.ledger_store)
             except Exception as exc:
                 self._rag_storage_status['memory'] = getattr(memory_store,'schema_status',{}) or {'available':False,'error':type(exc).__name__}
@@ -1130,10 +1137,12 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
             # 5) RAG 组件重建
             await self._init_rag()
             # _init_rag 内部会把局部失败降级为告警；规则库与记忆库同库，
-            # 只有记忆存储和检索器都真正重建成功才允许解除冻结。
+            # 只有记忆存储、检索器与剧情账本都真正重建成功才允许解除冻结（P2-6）。
             reload_ok = bool(
                 getattr(self, "rag_memory_store", None) is not None
                 and getattr(self, "rag_retriever", None) is not None
+                and getattr(self, "ledger_store", None) is not None
+                and getattr(self, "narrative_service", None) is not None
             )
             if not reload_ok:
                 logger.warning("[Quill] 备份恢复后 RAG 组件未完整重建")
@@ -1398,6 +1407,14 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 key = str(item.get("key", "")).strip()
                 if not group or not key:
                     return False, "配置更新缺少 group 或 key"
+                # P1-2 纵深兜底：哨兵 "__saved__" 绝不允许覆盖真实决策 API Key。
+                if (group, key) == ("status_bar", "decision_api_key") and str(item.get("value") or "") == "__saved__":
+                    continue
+                if group == "narrative":
+                    from .quill.services.narrative import validate_narrative_setting
+                    nar_error = validate_narrative_setting(group, key, item.get("value"))
+                    if nar_error:
+                        return False, nar_error
                 if (group, key) == ("usage", "prices_json"):
                     from .quill.services.usage import validate_prices
                     price_error = validate_prices(item.get("value"))
@@ -2725,10 +2742,12 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 logger.warning("[Quill Usage] 请求身份采集失败（%s），继续装配", type(exc).__name__)
             with self._usage.bind(identity), bind_turn(turn):
                 await _quill_hooks.handle_llm_request(self, event, req)
-                try:
-                    await self.narrative_service.capture_before(event, event_turn(event) or turn)
-                except Exception as exc:
-                    logger.warning("[Quill Ledger] 状态快照失败（%s），本轮不抽取", type(exc).__name__)
+                narrative_service = getattr(self, "narrative_service", None)
+                if narrative_service is not None:
+                    try:
+                        await narrative_service.capture_before(event, event_turn(event) or turn)
+                    except Exception as exc:
+                        logger.warning("[Quill Ledger] 状态快照失败（%s），本轮不抽取", type(exc).__name__)
                 # 压缩只作用于已完成角色/共享恢复的历史；保留系统和本轮输入。
                 try:
                     result = await self.context_compactor.apply(event, req, turn)
@@ -2802,10 +2821,12 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
             with self._usage.bind(identity), bind_turn(event_turn(event)):
                 await _quill_hooks.handle_llm_response(self, event, resp)
                 await self.shared_scopes.finish(event,resp)
-                try:
-                    await self.narrative_service.schedule_after(event, resp, event_turn(event))
-                except Exception as exc:
-                    logger.warning("[Quill Ledger] 抽取调度失败（%s），回复保持完成", type(exc).__name__)
+                narrative_service = getattr(self, "narrative_service", None)
+                if narrative_service is not None:
+                    try:
+                        await narrative_service.schedule_after(event, resp, event_turn(event))
+                    except Exception as exc:
+                        logger.warning("[Quill Ledger] 抽取调度失败（%s），回复保持完成", type(exc).__name__)
         except Exception as e:
             logger.error(f"[Quill] on_llm_response 后处理遭遇未捕获异常，已降级放行: {e}", exc_info=True)
 

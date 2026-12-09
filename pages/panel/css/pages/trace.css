@@ -103,6 +103,16 @@
   margin-bottom: var(--sp-3);
 }
 
+.trace-sim-form .trace-sim-select,
+.trace-sim-form .sel-wrap {
+  min-width: min(180px, 100%);
+  max-width: 100%;
+}
+
+.trace-sim-form #simVars {
+  min-width: min(180px, 100%);
+}
+
 /* ── M1b：体检结果行 ───────────────────────────────────────────── */
 
 .trace-lint-row {

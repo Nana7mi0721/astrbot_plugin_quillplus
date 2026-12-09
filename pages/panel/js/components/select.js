@@ -139,7 +139,7 @@ function enhanceSelectAsSegmented(sel) {
 function applySelWidth(sel, wrap) {
   const inlineW = (sel.style.width || "").trim();
   if (inlineW && inlineW !== "auto") { wrap.style.width = inlineW; return; }   // 显式内联宽度
-  if (inlineW === "auto") return;                                              // #wrCat：按内容收缩
+  if (inlineW === "auto" || sel.classList.contains("w-auto")) return;          // #wrCat / #simPersona / #narrativeScope：按内容收缩
   // 页面也可能用 .w-150 这类工具类表达宽度。原生 select 增强后会被隐藏，
   // 包装层必须继承同一宽度意图，否则会退回 100% 把操作区撑满。
   const widthClass = [...sel.classList].find(name => /^w-(?:\d+|full)$/.test(name));

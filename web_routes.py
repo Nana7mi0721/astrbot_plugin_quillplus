@@ -934,6 +934,10 @@ class QuillRoutes:
         message = validate_usage_setting(group, key, value)
         if message:
             return error_response(message, status_code=400)
+        from .quill.services.narrative import validate_narrative_setting
+        message = validate_narrative_setting(group, key, value)
+        if message:
+            return error_response(message, status_code=400)
         if (group, key) == ("usage", "prices_json"):
             from .quill.services.usage import validate_prices
             message = validate_prices(value)
@@ -956,10 +960,14 @@ class QuillRoutes:
         updates = data.get("updates")
         if not isinstance(updates, list) or not updates:
             return error_response("缺少 updates 数组", status_code=400)
-        if len(updates) > 64:
-            return error_response("单次最多保存 64 项配置", status_code=400)
+        max_batch = max(128, len(_ALLOWED_CONFIG_KEYS))
+        if len(updates) > max_batch:
+            return error_response(f"单次最多保存 {max_batch} 项配置", status_code=400)
 
+        from .quill.services.usage import validate_usage_setting, validate_prices
+        from .quill.services.narrative import validate_narrative_setting
         seen: set[tuple[str, str]] = set()
+        filtered_updates: list[dict] = []
         for item in updates:
             if not isinstance(item, dict):
                 return error_response("配置更新格式无效", status_code=400)
@@ -970,12 +978,13 @@ class QuillRoutes:
                 return error_response(
                     f"不支持的配置项: {group}.{key}", status_code=400
                 )
-            from .quill.services.usage import validate_usage_setting
             message = validate_usage_setting(*pair, item.get("value"))
             if message:
                 return error_response(message, status_code=400)
+            message = validate_narrative_setting(*pair, item.get("value"))
+            if message:
+                return error_response(message, status_code=400)
             if pair == ("usage", "prices_json"):
-                from .quill.services.usage import validate_prices
                 message = validate_prices(item.get("value"))
                 if message:
                     return error_response(message, status_code=400)
@@ -983,15 +992,19 @@ class QuillRoutes:
                 return error_response(
                     f"重复的配置项: {group}.{key}", status_code=400
                 )
-            # SEC-P1-2：哨兵 "__saved__" 表示「未修改」，从本批剔除而不是写盘。
+            seen.add(pair)
+            # SEC-P1-2 / P1-2：哨兵 "__saved__" 表示「未修改」，从本批真正剔除而不是写盘。
             if pair == ("status_bar", "decision_api_key") and str(item.get("value") or "") == "__saved__":
                 continue
-            seen.add(pair)
+            filtered_updates.append({"group": group, "key": key, "value": item.get("value")})
+
+        if not filtered_updates:
+            return json_response({"status": "ok", "message": "没有需要保存的修改"})
 
         plugin = self.plugin
         if plugin is None:
             return error_response("插件实例不可用", status_code=500)
-        saved, message = plugin.save_plugin_configs(updates)
+        saved, message = plugin.save_plugin_configs(filtered_updates)
         if saved:
             return json_response({"status": "ok", "message": message})
         return error_response(f"保存失败: {message}", status_code=500)
@@ -1884,11 +1897,12 @@ class QuillRoutes:
     def _narrative_error(exc: ValueError):
         """把存储层的受控校验错误映射为 HTTP 状态，不外泄内部异常。"""
         message = str(exc) or "剧情数据操作失败"
-        lowered = message.lower()
+        # P3-4：收窄 409 判定范围，避免把 400 参数错误（含 replace/confirmed/冲突 字样）误报 409。
         if "不存在" in message:
             status_code = 404
-        elif any(token in message for token in ("已变更", "冲突")) or any(
-                token in lowered for token in ("confirmed", "replace")):
+        elif any(token in message for token in (
+            "已变更", "冲突候选已有", "已结束场景不能", "不能重复", "只有 pending/conflict"
+        )):
             status_code = 409
         else:
             status_code = 400
@@ -1913,9 +1927,20 @@ class QuillRoutes:
 
     @staticmethod
     def _narrative_ids(data, *names):
-        values = [str(data.get(name, "") or "").strip() for name in names]
-        if not all(values):
-            raise ValueError("缺少必填参数：" + "、".join(names))
+        # P2-3：拒绝非标量（数组/对象/布尔）与超长 ID，避免隐式字符串化。
+        values = []
+        for name in names:
+            raw = data.get(name)
+            if raw is None or raw == "":
+                raise ValueError("缺少必填参数：" + "、".join(names))
+            if isinstance(raw, (bool, list, dict, tuple, set)):
+                raise ValueError(f"参数 {name} 必须是字符串")
+            text = str(raw).strip()
+            if not text:
+                raise ValueError("缺少必填参数：" + "、".join(names))
+            if len(text) > 512:
+                raise ValueError(f"参数 {name} 长度不能超过 512")
+            values.append(text)
         return values
 
     @_api_handler
@@ -1926,27 +1951,35 @@ class QuillRoutes:
 
         async def read():
             items = await store.scopes()
-            merged = {
-                (str(item.get("scope_id", "")), str(item.get("persona_id", "") or "")): item
-                for item in items if isinstance(item, dict)
-            }
+            merged = {}
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                sid = str(item.get("scope_id", "") or "").strip()
+                pid = str(item.get("persona_id", "") or "").strip()
+                # P0-3：跳过未绑卡会话（persona_id 为空），防止工作台首屏 400。
+                if not sid or not pid:
+                    continue
+                merged[(sid, pid)] = item
             state_manager = getattr(self.plugin, "state_manager", None)
             resolver = getattr(self.plugin, "scope_resolver", None)
             origins = state_manager.known_origins() if state_manager else ()
             for origin in sorted(str(value) for value in origins):
                 if not origin:
                     continue
-                scope_id = str(resolver.scope_for(origin)) if resolver else origin
+                scope_id = str(resolver.scope_for(origin) if resolver else origin).strip()
                 persona_id = resolver.selected_persona(scope_id) if resolver else None
                 if not persona_id and state_manager:
                     persona_id = await state_manager.get_persona_id(origin)
-                persona_id = str(persona_id or "")
+                persona_id = str(persona_id or "").strip()
+                if not scope_id or not persona_id:
+                    continue
                 key = (scope_id, persona_id)
                 if key not in merged:
                     merged[key] = {
                         "scope_id": scope_id,
                         "persona_id": persona_id,
-                        "session_id": f"{scope_id}::{persona_id}" if persona_id else scope_id,
+                        "session_id": f"{scope_id}::{persona_id}",
                         "label": origin,
                     }
             return {"items": list(merged.values())}
@@ -2026,7 +2059,8 @@ class QuillRoutes:
             if event is None:
                 raise ValueError("事件不存在或当前角色不可见")
             logs = event.pop("source_logs", [])
-            return {"event": event, "logs": logs}
+            conflict_candidates = event.pop("conflict_candidates", [])
+            return {"event": event, "logs": logs, "conflict_candidates": conflict_candidates}
 
         return await self._narrative_call(read)
 
@@ -2041,6 +2075,9 @@ class QuillRoutes:
             scope_id, persona_id = self._narrative_ids(data, "scope_id", "persona_id")
             if any(key not in data for key in ("subject", "predicate", "object")):
                 raise ValueError("subject、predicate 与 object 不能为空")
+            # P1-1：非数组 known_by 在入口层即拒绝，防止 fail-open 为全角色公开。
+            if "known_by" in data and data["known_by"] is not None and not isinstance(data["known_by"], (list, tuple)):
+                raise ValueError("known_by 必须是数组")
             allowed = ("kind", "subject", "predicate", "object", "known_by",
                        "event_time", "story_time")
             fields = {key: data[key] for key in allowed if key in data}
@@ -2062,10 +2099,14 @@ class QuillRoutes:
             scope_id, persona_id, event_id = self._narrative_ids(
                 data, "scope_id", "persona_id", "event_id")
             expected_revision = self._narrative_revision(data.get("expected_revision"))
+            replace_raw = data.get("replace_event_id")
+            replace_event_id = None
+            if replace_raw is not None and replace_raw != "":
+                (replace_event_id,) = self._narrative_ids({"replace_event_id": replace_raw}, "replace_event_id")
             event = await store.review_event(
                 scope_id, persona_id, event_id, data.get("action"),
                 expected_revision=expected_revision,
-                replace_event_id=data.get("replace_event_id"),
+                replace_event_id=replace_event_id,
             )
             return {"event": event}
 
@@ -2079,7 +2120,13 @@ class QuillRoutes:
 
         async def read():
             scope_id, persona_id = self._narrative_ids(request.query, "scope_id", "persona_id")
-            result = await store.list_scenes(scope_id, persona_id)
+            # P2-5：透传 status / page / per_page，支持超 50 场景翻页浏览。
+            result = await store.list_scenes(
+                scope_id, persona_id,
+                status=request.query.get("status", ""),
+                page=request.query.get("page", 1),
+                per_page=request.query.get("per_page", 50),
+            )
             result["current_scene"] = await store.current_scene(scope_id, persona_id)
             return result
 
@@ -2118,9 +2165,17 @@ class QuillRoutes:
             body_persona = data.get("persona_id")
             scene_scope = scene.pop("scope_id", None)
             scene_persona = scene.pop("persona_id", None)
-            if body_scope is not None and scene_scope is not None and str(body_scope) != str(scene_scope):
+            if body_scope is not None:
+                (body_scope,) = self._narrative_ids({"scope_id": body_scope}, "scope_id")
+            if scene_scope is not None:
+                (scene_scope,) = self._narrative_ids({"scope_id": scene_scope}, "scope_id")
+            if body_persona is not None:
+                (body_persona,) = self._narrative_ids({"persona_id": body_persona}, "persona_id")
+            if scene_persona is not None:
+                (scene_persona,) = self._narrative_ids({"persona_id": scene_persona}, "persona_id")
+            if body_scope is not None and scene_scope is not None and body_scope != scene_scope:
                 raise ValueError("请求体与场景的 scope_id 不一致")
-            if body_persona is not None and scene_persona is not None and str(body_persona) != str(scene_persona):
+            if body_persona is not None and scene_persona is not None and body_persona != scene_persona:
                 raise ValueError("请求体与场景的 persona_id 不一致")
             scope_id, persona_id = self._narrative_ids(
                 {"scope_id": body_scope if body_scope is not None else scene_scope,

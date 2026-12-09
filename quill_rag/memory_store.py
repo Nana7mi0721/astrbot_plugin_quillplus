@@ -434,6 +434,19 @@ class MemoryStore:
                 for scope, persona in pairs:
                     if memory_session_key(scope, persona) == session_id:
                         await connection.execute("UPDATE qp_turns SET status='reset' WHERE scope_id=? AND persona_id=?", (scope,persona))
+            if memories or logs:
+                # P1-8：清记忆或清日志时不删已确认账本，但必须中止该会话仍在途的
+                # 账本抽取运行态，避免外部 LLM 晚到后回写幽灵候选。
+                run_pairs = await (await connection.execute(
+                    "SELECT DISTINCT scope_id,persona_id FROM ledger_turn_runs WHERE status='running'"
+                )).fetchall()
+                for scope, persona in run_pairs:
+                    if memory_session_key(scope, persona) == session_id:
+                        await connection.execute(
+                            "UPDATE ledger_turn_runs SET status='skipped',error_class='session_cleared',"
+                            "updated_at=CURRENT_TIMESTAMP WHERE scope_id=? AND persona_id=? AND status='running'",
+                            (scope, persona),
+                        )
             if operation_id:
                 row=await (await connection.execute("SELECT payload FROM persistent_operations WHERE operation_id=?",(operation_id,))).fetchone()
                 payload=json.loads(row[0]) if row else {}
@@ -1664,6 +1677,12 @@ class MemoryStore:
                     "UPDATE qp_turns SET status='reset' WHERE scope_id=?",
                     (target_id,),
                 )
+                # P1-8：同步中止同 scope 仍在途的账本抽取运行态，防幽灵候选回写。
+                await connection.execute(
+                    "UPDATE ledger_turn_runs SET status='skipped',error_class='session_cleared',"
+                    "updated_at=CURRENT_TIMESTAMP WHERE scope_id=? AND status='running'",
+                    (target_id,),
+                )
                 cursor = await connection.execute(
                     "DELETE FROM memories WHERE session_id = ? "
                     "OR session_id LIKE ? ESCAPE '\\'",
@@ -1889,6 +1908,12 @@ class MemoryStore:
                         )
                 await connection.execute(
                     "UPDATE qp_turns SET status='reset' WHERE scope_id=?",
+                    (target_id,),
+                )
+                # P1-8：同步中止同 scope 仍在途的账本抽取运行态，防幽灵候选回写。
+                await connection.execute(
+                    "UPDATE ledger_turn_runs SET status='skipped',error_class='session_cleared',"
+                    "updated_at=CURRENT_TIMESTAMP WHERE scope_id=? AND status='running'",
                     (target_id,),
                 )
                 cursor = await connection.execute(

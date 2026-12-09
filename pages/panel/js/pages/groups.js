@@ -79,7 +79,7 @@ export async function loadGroups() {
           <div class="group-actions"><button type="button" class="btn btn--gray" data-action="group-edit" data-id="${esc(group.scope_id)}" ${group.busy?"disabled":""}>编辑</button><button type="button" class="btn btn--gray" data-action="group-recent" data-id="${esc(group.scope_id)}"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-chat"/></svg>近期消息</button><button type="button" class="btn btn--destructive-tinted" data-action="group-archive" data-id="${esc(group.scope_id)}" ${group.busy?"disabled":""}>解散</button></div>
         </div></div>
       </article>`;
-    }).join("")||`<div class="empty-state"><svg class="icon icon--xl" aria-hidden="true"><use href="#i-layers"/></svg><div class="empty-title">还没有会话组</div><div class="empty-desc">在目标私聊或群聊发送 /quill 后刷新入口，即可合并共享剧情。</div><div class="empty-extra row-wrap" style="justify-content:center"><button type="button" class="btn btn--gray" data-action="groups-refresh"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>刷新入口</button><button type="button" class="btn btn--filled" data-action="group-new"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg>新建会话组</button></div></div>`;
+    }).join("")||`<div class="empty-state"><svg class="icon icon--xl" aria-hidden="true"><use href="#i-layers"/></svg><div class="empty-title">还没有会话组</div><div class="empty-desc">在目标私聊或群聊发送 /quill 后刷新入口，即可合并共享剧情。</div><div class="empty-extra row-wrap justify-center"><button type="button" class="btn btn--gray" data-action="groups-refresh"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>刷新入口</button><button type="button" class="btn btn--filled" data-action="group-new"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg>新建会话组</button></div></div>`;
     const blocked = Object.entries(data.origin_capabilities || {}).filter(([,cap])=>cap && !cap.supported);
     $("#groups-capability").innerHTML = (!data.host_capability?.supported || blocked.length)
       ? `<div class="note note--warn mb-3"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>共享上下文暂不可用：${esc(!data.host_capability?.supported ? data.host_capability?.reason || "当前环境未校验" : blocked.map(([key,cap])=>originNameByRef(key)+"（"+cap.reason+"）").join("；"))}。请检查模型或宿主配置。</span></div>`
@@ -181,8 +181,11 @@ export async function saveGroup() {
   } catch(error) { showToast(error.message,"error"); }
 }
 
+let recentEpoch = 0;
+
 export function archiveGroup(id) {
   const group=inventory.groups.find(g=>g.scope_id===id);
+  if (!group) { showToast("会话组不存在或已更新，请刷新后重试", "warning"); return; }
   const members=inventory.origins.filter(o=>o.scope_id===id);
   sandboxConfirm(`解散「${group.name}」后，以下 ${members.length} 个入口将恢复独立数据：\n` +
 `${members.map(o=>"· " + originName(o)).join("\n")}\n组历史将保留为只读档案。`,async()=>{
@@ -192,11 +195,14 @@ export function archiveGroup(id) {
 }
 
 export async function showGroupRecent(id) {
+  const group=inventory.groups.find(g=>g.scope_id===id);
+  if (!group) { showToast("会话组不存在或已更新，请刷新后重试", "warning"); return; }
+  const epoch = ++recentEpoch;
   try {
-    const group=inventory.groups.find(g=>g.scope_id===id);
     const titleEl=$("#group-recent-title");
-    if (titleEl) titleEl.textContent=group?.name ? `${group.name} · 近期消息` : "近期消息";
-    const result=await api("groups/recent?"+new URLSearchParams({scope_id:id,persona_id:group.persona_id}));
+    if (titleEl) titleEl.textContent=group.name ? `${group.name} · 近期消息` : "近期消息";
+    const result=await api("groups/recent?"+new URLSearchParams({scope_id:id,persona_id:group.persona_id || ""}));
+    if (epoch !== recentEpoch) return;
     const items = result.items || [];
     $("#group-recent").innerHTML = items.length
       ? `<div class="ux-msg-list">${items.map(row => {
@@ -217,10 +223,14 @@ export async function showGroupRecent(id) {
         }).join("")}</div>`
       : '<div class="t3 fs-13 tc p-5">暂无已完成的共享消息。</div>';
     openScrim($("#groupRecentScrim"));
-  } catch(error) { showToast(error.message,"error"); }
+  } catch(error) {
+    if (epoch !== recentEpoch) return;
+    showToast(error.message,"error");
+  }
 }
 
 export function closeGroupRecent() {
+  recentEpoch++;
   closeScrim($("#groupRecentScrim"));
 }
 

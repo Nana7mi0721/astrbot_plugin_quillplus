@@ -95,6 +95,7 @@ export const USAGE_PURPOSE_LABELS = Object.freeze({
   context_compact: "上下文压缩",
   reflection: "闲时反思",
   knowledge_page_refresh: "知识页刷新",
+  ledger_extract: "账本候选抽取",
   persona_convert: "人格转换",
   rerank: "重排",
   rerank_llm: "模型重排",

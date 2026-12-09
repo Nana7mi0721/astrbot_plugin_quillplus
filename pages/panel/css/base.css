@@ -149,9 +149,11 @@ code, pre, kbd { font-family: var(--font-mono); font-size: .92em; }
 .stack-2 { display: flex; flex-direction: column; gap: var(--sp-2); }
 .grow { flex: 1; min-width: 0; }
 .between { justify-content: space-between; }
+.justify-center { justify-content: center; }
 .flex-1 { flex: 1; min-width: 0; }
 .flex-2 { flex: 2; min-width: 0; }
 .block { display: block; }
+.w-auto { width: auto; }
 .w-full { width: 100%; }
 .w-64 { width: 64px; }
 .w-76 { width: 76px; }

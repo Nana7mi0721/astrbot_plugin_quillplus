@@ -29,6 +29,7 @@ let ledgerPages = 1;
 let ledgerTotal = 0;
 let detailEvent = null;
 let refreshEpoch = 0;
+let sceneDetailEpoch = 0;
 let modalEpoch = 0;
 
 function _scopeKey(scope) {
@@ -105,6 +106,7 @@ function _knownBy(value, fallback = "未记录") {
 }
 
 function _clearWorkspace(message = "请选择会话范围。") {
+  sceneDetailEpoch++;
   scenes = [];
   currentSceneId = "";
   ledgerItems = [];
@@ -132,9 +134,11 @@ function _renderStatus(status) {
     <span class="badge ${Number(status?.pending_count) ? "badge--yellow" : "badge--off"}">待确认 ${Number(status?.pending_count || 0)}</span>
     <span class="badge ${Number(status?.conflict_count) ? "badge--red" : "badge--off"}">冲突 ${Number(status?.conflict_count || 0)}</span>
   </div>`);
+  // P3-6：关闭注入开关时仍保留离线管理能力，有选中会话即可新建场景或事实。
+  const hasScope = Boolean(selectedScope);
   const newScene = $("#narrativeNewScene"), newFact = $("#narrativeNewFact");
-  if (newScene) newScene.disabled = !status?.scene_enabled;
-  if (newFact) newFact.disabled = !status?.ledger_enabled;
+  if (newScene) newScene.disabled = !hasScope;
+  if (newFact) newFact.disabled = !hasScope;
 }
 
 function _renderScenes(data) {
@@ -240,16 +244,16 @@ function _renderSceneDetail(scene, recap) {
       <div class="stat-cell"><div class="fs-13">${esc(_text(scene.location, "—"))}</div><div class="stat-cell-label">地点</div></div>
       <div class="stat-cell"><div class="fs-13">${esc(_text(scene.pov, "—"))}</div><div class="stat-cell-label">视角</div></div>
     </div>
-    <div class="form-group"><label>场景目标</label><div class="note"><span>${esc(_text(scene.goal, "尚未设定目标"))}</span></div></div>
+    <div class="form-group"><div class="cfg-field-label">场景目标</div><div class="note"><span>${esc(_text(scene.goal, "尚未设定目标"))}</span></div></div>
     <div class="row-desc"><b>参与者：</b>${esc(_text(scene.participants, "未记录"))}</div>
     <div class="row-desc"><b>进入条件：</b>${esc(_text(scene.entry_condition, "未记录"))}</div>
     <div class="row-desc"><b>完成条件：</b>${esc(_text(scene.completion_condition, "未记录"))}</div>
     <div class="row-desc"><b>关联引用：</b>${esc(_text(scene.refs, "无"))}</div>
-    <div class="form-group mt-3"><label>线索（解决后可重开）</label>${clues.length ? clues.map(clue => {
+    <div class="form-group mt-3"><div class="cfg-field-label">线索（解决后可重开）</div>${clues.length ? clues.map(clue => {
       const resolved = clue.status === "resolved";
       return `<div class="row-wrap mb-2"><span class="badge ${resolved ? "badge--green" : "badge--yellow"}">${resolved ? "已解决" : "待解决"}</span><span class="grow">${esc(clue.text || "未命名线索")}</span><button type="button" class="btn btn--sm btn--gray" data-action="narrative-clue-status" data-scene-id="${esc(id)}" data-clue-id="${esc(clue.clue_id)}" data-status="${resolved ? "open" : "resolved"}">${resolved ? "重开" : "标记解决"}</button></div>`;
     }).join("") : '<div class="fs-13 t3">暂无线索，可在编辑场景时添加。</div>'}</div>
-    <div class="form-group"><label>场景回顾</label>${recapData.stale ? `<div class="note note--warn mb-2"><span>回顾可能已过期，场景内容在生成后发生变化。${esc(recapData.reason)}</span></div>` : ""}<pre class="cell-pre pre-wrap">${esc(recapData.text)}</pre></div>
+    <div class="form-group"><div class="cfg-field-label">场景回顾</div>${recapData.stale ? `<div class="note note--warn mb-2"><span>回顾可能已过期，场景内容在生成后发生变化。${esc(recapData.reason)}</span></div>` : ""}<pre class="cell-pre pre-wrap">${esc(recapData.text)}</pre></div>
   </div>`);
 }
 
@@ -296,13 +300,15 @@ function _renderTimeline(items) {
 }
 
 async function _loadCurrentSceneDetail(scope, epoch) {
+  const detailEpoch = ++sceneDetailEpoch;
   if (!currentSceneId) { _renderSceneDetail(null); return; }
+  const scopeKey = _scopeKey(scope);
   try {
     const data = await api(`/scene/get?${_query(scope, { scene_id: currentSceneId })}`);
-    if (epoch !== refreshEpoch) return;
+    if (epoch !== refreshEpoch || detailEpoch !== sceneDetailEpoch || _scopeKey(selectedScope) !== scopeKey) return;
     _renderSceneDetail(data?.scene, data?.recap);
   } catch (error) {
-    if (epoch !== refreshEpoch) return;
+    if (epoch !== refreshEpoch || detailEpoch !== sceneDetailEpoch || _scopeKey(selectedScope) !== scopeKey) return;
     _setHtml("#sceneDetail", `<div class="fs-13 t-danger">场景详情加载失败：${esc(error.message)}</div>`);
   }
 }
@@ -310,6 +316,7 @@ async function _loadCurrentSceneDetail(scope, epoch) {
 async function _refresh(scope) {
   if (!scope) { _clearWorkspace(); return; }
   const epoch = ++refreshEpoch;
+  sceneDetailEpoch++;
   selectedScope = scope;
   _setHtml("#narrativeStatus", '<span class="t3">正在加载功能状态…</span>');
   _setHtml("#ledgerBody", '<tr><td colspan="6" class="t3 tc">事实台账加载中…</td></tr>');
@@ -353,10 +360,13 @@ async function loadNarrative() {
   try {
     const data = await api("/narrative/scopes");
     if (epoch !== refreshEpoch) return;
-    scopes = Array.isArray(data?.items) ? data.items : [];
+    // P0-3：过滤未绑定角色卡的会话入口，避免首屏携带空 persona_id 触发 400。
+    scopes = (Array.isArray(data?.items) ? data.items : []).filter(
+      row => row && String(row.scope_id || "").trim() && String(row.persona_id || "").trim()
+    );
     if (!scopes.length) {
       if (select) select.innerHTML = '<option value="">暂无可用会话</option>';
-      _clearWorkspace("暂无可用会话。请先在目标会话中使用插件，再刷新此处。");
+      _clearWorkspace("暂无可用会话。请先在目标会话绑定角色卡并使用插件，再刷新此处。");
       return;
     }
     const previous = _scopeKey(selectedScope);
@@ -376,6 +386,7 @@ async function loadNarrative() {
 }
 
 function onNarrativeScopeChange() {
+  sceneDetailEpoch++;
   selectedScope = _scopeFromControl();
   ledgerPage = 1;
   detailEvent = null;
@@ -408,7 +419,7 @@ function openSceneEditor(elOrId) {
     <div class="form-row"><div class="form-group"><label for="narrativeScenePov">视角</label><input class="field" id="narrativeScenePov" value="${esc(_text(scene?.pov))}"></div><div class="form-group"><label for="narrativeSceneStatus">状态</label><select class="field" id="narrativeSceneStatus"><option value="active" ${scene?.status !== "paused" ? "selected" : ""}>进行中</option><option value="paused" ${scene?.status === "paused" ? "selected" : ""}>已暂停</option></select></div></div>
     <div class="form-group"><label for="narrativeSceneGoal">场景目标</label><textarea class="field field--wide" id="narrativeSceneGoal" rows="3" placeholder="目标是剧情意图，不会作为已发生事实写入台账">${esc(_text(scene?.goal))}</textarea></div>
     <div class="form-row"><div class="form-group"><label for="narrativeSceneEntry">进入条件</label><textarea class="field" id="narrativeSceneEntry" rows="2">${esc(_text(scene?.entry_condition))}</textarea></div><div class="form-group"><label for="narrativeSceneCompletion">完成条件</label><textarea class="field" id="narrativeSceneCompletion" rows="2">${esc(_text(scene?.completion_condition))}</textarea></div></div>
-    <div class="form-group"><label>已有线索</label>${clues.length ? clues.map((clue, index) => `<div class="row-wrap mb-2" data-scene-clue data-clue-id="${esc(clue.clue_id)}" data-clue-status="${esc(clue.status || "open")}"><input class="field grow" id="narrativeSceneClue-${index}" value="${esc(clue.text || "")}" aria-label="线索 ${index + 1}"><span class="badge ${clue.status === "resolved" ? "badge--green" : "badge--yellow"}">${clue.status === "resolved" ? "已解决" : "待解决"}</span></div>`).join("") : '<div class="fs-12 t3">暂无已有线索</div>'}</div>
+    <div class="form-group"><div class="cfg-field-label">已有线索</div>${clues.length ? clues.map((clue, index) => `<div class="row-wrap mb-2" data-scene-clue data-clue-id="${esc(clue.clue_id)}" data-clue-status="${esc(clue.status || "open")}"><input class="field grow" id="narrativeSceneClue-${index}" value="${esc(clue.text || "")}" aria-label="线索 ${index + 1}"><span class="badge ${clue.status === "resolved" ? "badge--green" : "badge--yellow"}">${clue.status === "resolved" ? "已解决" : "待解决"}</span></div>`).join("") : '<div class="fs-12 t3">暂无已有线索</div>'}</div>
     <div class="form-group"><label for="narrativeSceneNewClues">新增线索（每行一条）</label><textarea class="field field--wide" id="narrativeSceneNewClues" rows="3"></textarea></div>
     <div class="form-group"><label for="narrativeSceneRefs">关联引用（逗号或换行分隔）</label><textarea class="field field--wide" id="narrativeSceneRefs" rows="2">${esc(Array.isArray(scene?.refs) ? scene.refs.join("\n") : _text(scene?.refs))}</textarea></div>`;
   $("#modalSaveBtn").hidden = false;
@@ -418,7 +429,9 @@ function openSceneEditor(elOrId) {
 
 async function saveScene() {
   const state = S._modalState;
-  if (!selectedScope || state?.type !== "narrative-scene" || state.scopeKey !== _scopeKey(selectedScope)) { showToast("会话范围已变化，请关闭弹窗后重试", "warning"); return false; }
+  const scope = selectedScope;
+  const scopeKey = _scopeKey(scope);
+  if (!scope || state?.type !== "narrative-scene" || state.scopeKey !== scopeKey) { showToast("会话范围已变化，请关闭弹窗后重试", "warning"); return false; }
   const id = $("#narrativeSceneId")?.value || "";
   const original = id ? _sceneById(id) : null;
   const title = ($("#narrativeSceneTitle")?.value || "").trim();
@@ -431,8 +444,8 @@ async function saveScene() {
   clues.push(..._list($("#narrativeSceneNewClues")?.value).map(text => ({ text, status: "open" })));
   const scene = {
     ...(id ? { scene_id: id } : {}),
-    scope_id: selectedScope.scope_id,
-    persona_id: selectedScope.persona_id,
+    scope_id: scope.scope_id,
+    persona_id: scope.persona_id,
     title,
     story_time: $("#narrativeSceneStoryTime")?.value.trim() || "",
     location: $("#narrativeSceneLocation")?.value.trim() || "",
@@ -450,14 +463,17 @@ async function saveScene() {
   try {
     if (save) save.disabled = true;
     const result = await apiPost("/scene/save", { scene });
-    closeModal();
+    if (S._modalState === state) closeModal();
     showToast(id ? "场景已保存" : "场景已创建", "success");
-    await _refresh(selectedScope);
-    const savedId = id || result?.scene?.scene_id || result?.scene_id;
-    if (savedId) await showSceneDetail(savedId);
+    // P1-11：写操作返回后仅在仍停留同一会话范围时刷新与展开详情，防止切会话串页。
+    if (_scopeKey(selectedScope) === scopeKey) {
+      await _refresh(scope);
+      const savedId = id || result?.scene?.scene_id || result?.scene_id;
+      if (savedId && _scopeKey(selectedScope) === scopeKey) await showSceneDetail(savedId);
+    }
     return true;
   } catch (error) {
-    await _writeError("保存场景", error);
+    await _writeError("保存场景", error, scopeKey);
     return false;
   } finally {
     if (save) save.disabled = false;
@@ -481,7 +497,9 @@ function openFactEditor() {
 
 async function saveFact() {
   const state = S._modalState;
-  if (!selectedScope || state?.type !== "narrative-fact" || state.scopeKey !== _scopeKey(selectedScope)) { showToast("会话范围已变化，请关闭弹窗后重试", "warning"); return false; }
+  const scope = selectedScope;
+  const scopeKey = _scopeKey(scope);
+  if (!scope || state?.type !== "narrative-fact" || state.scopeKey !== scopeKey) { showToast("会话范围已变化，请关闭弹窗后重试", "warning"); return false; }
   const subject = $("#narrativeFactSubject")?.value.trim() || "";
   const predicate = $("#narrativeFactPredicate")?.value.trim() || "";
   const object = $("#narrativeFactObject")?.value.trim() || "";
@@ -490,21 +508,21 @@ async function saveFact() {
   try {
     if (save) save.disabled = true;
     const result = await apiPost("/ledger/create", {
-      scope_id: selectedScope.scope_id,
-      persona_id: selectedScope.persona_id,
+      scope_id: scope.scope_id,
+      persona_id: scope.persona_id,
       kind: $("#narrativeFactKind")?.value || "fact",
       subject, predicate, object,
       known_by: _list($("#narrativeFactKnownBy")?.value),
       event_time: $("#narrativeFactEventTime")?.value.trim() || "",
       story_time: $("#narrativeFactStoryTime")?.value.trim() || "",
     });
-    closeModal();
+    if (S._modalState === state) closeModal();
     const created = result?.event || {};
     showToast(created.status === "conflict" ? "已加入冲突队列，请在详情中选择要替代的旧事实" : "已创建并确认台账条目", created.status === "conflict" ? "warning" : "success");
-    await _refresh(selectedScope);
+    if (_scopeKey(selectedScope) === scopeKey) await _refresh(scope);
     return true;
   } catch (error) {
-    await _writeError("创建事实", error);
+    await _writeError("创建事实", error, scopeKey);
     return false;
   } finally {
     if (save) save.disabled = false;
@@ -522,41 +540,50 @@ function _isRevisionConflict(error) {
   return /revision|修订|版本冲突|并发|已被更新|已变更|stale/i.test(String(error?.message || error));
 }
 
-async function _writeError(action, error) {
+async function _writeError(action, error, scopeKey = "") {
   showToast(`${action}失败：${error.message}`, "error");
-  if (_isRevisionConflict(error) && selectedScope) await _refresh(selectedScope);
+  if (_isRevisionConflict(error) && selectedScope && (!scopeKey || _scopeKey(selectedScope) === scopeKey)) {
+    await _refresh(selectedScope);
+  }
 }
 
 async function switchScene(elOrId) {
-  if (!selectedScope) return;
+  const scope = selectedScope;
+  if (!scope) return;
+  const scopeKey = _scopeKey(scope);
   const id = _idOf(elOrId);
   const scene = _sceneById(id);
   if (!scene) { showToast("场景已变化，请刷新后重试", "warning"); return; }
   if (scene.status === "completed") { showToast("已结束场景不可切换", "warning"); return; }
   try {
-    await apiPost("/scene/switch", { scope_id: selectedScope.scope_id, persona_id: selectedScope.persona_id, scene_id: id, expected_revision: Number(scene.revision || 1) });
+    await apiPost("/scene/switch", { scope_id: scope.scope_id, persona_id: scope.persona_id, scene_id: id, expected_revision: Number(scene.revision || 1) });
     showToast(`已切换至「${scene.title || "未命名场景"}」`, "success");
-    await _refresh(selectedScope);
-  } catch (error) { await _writeError("切换场景", error); }
+    if (_scopeKey(selectedScope) === scopeKey) await _refresh(scope);
+  } catch (error) { await _writeError("切换场景", error, scopeKey); }
 }
 
 async function endScene(elOrId) {
-  if (!selectedScope) return;
+  const scope = selectedScope;
+  if (!scope) return;
+  const scopeKey = _scopeKey(scope);
   const id = _idOf(elOrId);
   const scene = _sceneById(id);
   if (!scene) { showToast("场景已变化，请刷新后重试", "warning"); return; }
   if (scene.status === "completed") { showToast("场景已经结束", "warning"); return; }
-  sandboxConfirm(`结束场景「${scene.title || "未命名场景"}」？历史事实和回顾会保留。`, async () => {
+  // P2-7：结束场景不可逆，设为危险确认以默认聚焦「取消」。
+  sandboxConfirm(`结束场景「${scene.title || "未命名场景"}」？结束后不可重新激活，历史事实和回顾会保留。`, async () => {
     try {
-      await apiPost("/scene/end", { scope_id: selectedScope.scope_id, persona_id: selectedScope.persona_id, scene_id: id, expected_revision: Number(scene.revision || 1) });
+      await apiPost("/scene/end", { scope_id: scope.scope_id, persona_id: scope.persona_id, scene_id: id, expected_revision: Number(scene.revision || 1) });
       showToast("场景已结束", "success");
-      await _refresh(selectedScope);
-    } catch (error) { await _writeError("结束场景", error); }
-  }, false, "", { title: "结束场景", okText: "结束场景" });
+      if (_scopeKey(selectedScope) === scopeKey) await _refresh(scope);
+    } catch (error) { await _writeError("结束场景", error, scopeKey); }
+  }, true, "", { title: "结束场景", okText: "结束场景" });
 }
 
 async function setClueStatus(elOrSceneId, clueId, status) {
-  if (!selectedScope) return;
+  const scope = selectedScope;
+  if (!scope) return;
+  const scopeKey = _scopeKey(scope);
   const el = elOrSceneId && typeof elOrSceneId === "object" ? elOrSceneId : null;
   const sceneId = el ? el.dataset.sceneId : String(elOrSceneId || "");
   const clue = el ? el.dataset.clueId : clueId;
@@ -564,15 +591,19 @@ async function setClueStatus(elOrSceneId, clueId, status) {
   const scene = _sceneById(sceneId);
   if (!scene || !clue || !["open", "resolved"].includes(next)) { showToast("线索状态参数无效，请刷新后重试", "warning"); return; }
   try {
-    await apiPost("/scene/clue", { scope_id: selectedScope.scope_id, persona_id: selectedScope.persona_id, scene_id: sceneId, clue_id: clue, status: next, expected_revision: Number(scene.revision || 1) });
+    await apiPost("/scene/clue", { scope_id: scope.scope_id, persona_id: scope.persona_id, scene_id: sceneId, clue_id: clue, status: next, expected_revision: Number(scene.revision || 1) });
     showToast(next === "resolved" ? "线索已解决" : "线索已重开", "success");
-    await _refresh(selectedScope);
-    await showSceneDetail(sceneId);
-  } catch (error) { await _writeError("更新线索", error); }
+    if (_scopeKey(selectedScope) === scopeKey) {
+      await _refresh(scope);
+      if (_scopeKey(selectedScope) === scopeKey) await showSceneDetail(sceneId);
+    }
+  } catch (error) { await _writeError("更新线索", error, scopeKey); }
 }
 
 async function reviewFact(elOrId, action) {
-  if (!selectedScope) return;
+  const scope = selectedScope;
+  if (!scope) return;
+  const scopeKey = _scopeKey(scope);
   const el = elOrId && typeof elOrId === "object" ? elOrId : null;
   const id = el ? _idOf(el) : String(elOrId || "");
   const reviewAction = el ? (el.dataset.review || el.dataset.value) : action;
@@ -581,36 +612,37 @@ async function reviewFact(elOrId, action) {
   if (!event) { showToast("事实已变化，请刷新后重试", "warning"); return; }
   if (event.status === "conflict" && reviewAction === "confirm" && !el?.closest("#modalBody")) {
     await showFactDetail(id);
-    showToast("请核对冲突事实；存在同类型、同主体和同关系的已确认候选时，必须选择替代项。", "info");
+    showToast("请核对冲突事实；存在同类型、同主体和同关系的已确认事实，请先选择要替代的旧事实。", "info");
     return;
   }
-  const inMatchingDetail = $("#modalBody") && S._modalState?.type === "narrative-fact-detail" && S._modalState.id === id;
+  const modalState = S._modalState;
+  const inMatchingDetail = $("#modalBody") && modalState?.type === "narrative-fact-detail" && modalState.id === id;
   const replace = inMatchingDetail ? $("#narrativeReplaceEvent")?.value.trim() || "" : "";
   if (event.status === "conflict" && reviewAction === "confirm" && inMatchingDetail) {
-    const candidateIds = S._modalState.candidateIds || [];
+    const candidateIds = modalState.candidateIds || [];
     if (candidateIds.length && !replace) {
-      showToast("存在同三元组的已确认候选，必须选择 replace_event_id 后才能确认", "warning");
+      showToast("存在冲突的已确认事实，请先选择要替代的旧事实后再确认", "warning");
       $("#narrativeReplaceEvent")?.focus();
       return;
     }
     if (replace && !candidateIds.includes(replace)) {
-      showToast("替代项不属于同三元组的有效已确认候选，请重新选择", "warning");
+      showToast("所选替代项不属于当前冲突的有效已确认事实，请重新选择", "warning");
       return;
     }
   }
   try {
     await apiPost("/ledger/review", {
-      scope_id: selectedScope.scope_id,
-      persona_id: selectedScope.persona_id,
+      scope_id: scope.scope_id,
+      persona_id: scope.persona_id,
       event_id: id,
       action: reviewAction,
       expected_revision: Number(event.revision || 1),
       ...(reviewAction === "confirm" && replace ? { replace_event_id: replace } : {}),
     });
-    if (S._modalState?.type === "narrative-fact-detail") closeModal();
+    if (inMatchingDetail && S._modalState === modalState) closeModal();
     showToast(reviewAction === "confirm" ? (replace ? `已确认，并替代 #${replace}` : "事实已确认") : "条目已拒绝", "success");
-    await _refresh(selectedScope);
-  } catch (error) { await _writeError("审查事实", error); }
+    if (_scopeKey(selectedScope) === scopeKey) await _refresh(scope);
+  } catch (error) { await _writeError("审查事实", error, scopeKey); }
 }
 
 async function showFactDetail(elOrId) {
@@ -630,28 +662,23 @@ async function showFactDetail(elOrId) {
     if (epoch !== modalEpoch || S._modalState !== modalState) return;
     const event = data?.event || {};
     detailEvent = event;
-    let candidates = [];
-    if (event.status === "conflict") {
-      try {
-        const confirmed = await api(`/ledger/list?${_query(scope, { status: "confirmed", page: 1, per_page: LEDGER_PER_PAGE })}`);
-        candidates = (confirmed?.items || []).filter(item => String(item.event_id) !== id
-          && item.status === "confirmed" && !item.superseded_by
-          && item.kind === event.kind && item.subject === event.subject && item.predicate === event.predicate);
-      } catch (_) { /* 候选读取失败不阻断原事实与日志审查 */ }
-    }
-    if (epoch !== modalEpoch || S._modalState !== modalState) return;
+    // P1-9：直接消费服务端按同主谓与可见性返回的全部 conflict_candidates，避免超过 50 条后冲突 UI 死锁。
+    const candidates = (event.status === "conflict" && Array.isArray(data?.conflict_candidates))
+      ? data.conflict_candidates.filter(item => String(item?.event_id || "") !== id
+          && item.status === "confirmed" && !item.superseded_by)
+      : [];
     modalState.candidateIds = candidates.map(item => String(item.event_id));
     const logs = Array.isArray(data?.logs) ? data.logs : [];
     const reviewable = ["pending", "conflict"].includes(event.status);
-    $("#modalBody").innerHTML = `<div class="row-wrap mb-3">${_kindBadge(event.kind)}${_statusBadge(event.status)}<span class="badge badge--off">revision ${Number(event.revision || 1)}</span></div>
+    $("#modalBody").innerHTML = `<div class="row-wrap mb-3">${_kindBadge(event.kind)}${_statusBadge(event.status)}<span class="badge badge--off">修订 v${Number(event.revision || 1)}</span></div>
       ${event.kind === "goal" ? '<div class="note mb-3"><span>这是剧情目标，不代表目标已经实现。</span></div>' : ""}
-      <div class="form-group"><label>事实内容</label><pre class="cell-pre pre-wrap">${esc(`${_text(event.subject, "—")} ${_text(event.predicate)} ${_text(event.object)}`)}</pre></div>
+      <div class="form-group"><div class="cfg-field-label">事实内容</div><pre class="cell-pre pre-wrap">${esc(`${_text(event.subject, "—")} ${_text(event.predicate)} ${_text(event.object)}`)}</pre></div>
       <div class="stat-grid mb-3"><div class="stat-cell"><div class="fs-13">${esc(_knownBy(event.known_by, "—"))}</div><div class="stat-cell-label">知悉者</div></div><div class="stat-cell"><div class="fs-13">${esc(event.confidence == null ? "—" : Number(event.confidence).toFixed(2))}</div><div class="stat-cell-label">置信度</div></div><div class="stat-cell"><div class="fs-13">${esc(_text(event.extractor_version, "—"))}</div><div class="stat-cell-label">提取器版本</div></div></div>
       <div class="row-desc">事件时间：${esc(_text(event.event_time, "—"))}　故事时间：${esc(_text(event.story_time, "—"))}</div>
       <div class="row-desc">来源轮次：${esc(_text(event.source_turn_id, "无"))}　记录时间：${esc(fmtTime(event.recorded_at))}</div>
       ${event.superseded_by ? `<div class="row-desc">替代条目：#${esc(event.superseded_by)}</div>` : ""}
-      ${event.status === "conflict" ? (candidates.length ? `<div class="note note--warn mt-3"><span>存在同类型、同主体和同关系的已确认事实。必须选择一个候选作为 <code>replace_event_id</code> 后才能确认当前条目。</span></div><div class="form-group mt-2"><label for="narrativeReplaceEvent">必须选择要替代的已确认事实</label><select class="field field--wide" id="narrativeReplaceEvent" required><option value="">请选择同三元组候选</option>${candidates.map(item => `<option value="${esc(item.event_id)}">#${esc(item.event_id)} · ${esc(`${_text(item.subject)} ${_text(item.predicate)} ${_text(item.object)}`)}</option>`).join("")}</select></div>` : '<div class="note note--warn mt-3"><span>未找到同类型、同主体和同关系且未被替代的已确认候选，可仅确认或拒绝当前条目。</span></div>') : ""}
-      <div class="form-group mt-3"><label>来源日志</label>${logs.length ? logs.map((log, index) => `<div class="result-card mb-2"><div class="fs-12 t3 mb-1">来源 ${index + 1} · ${esc(_text(log.role || log.sender_name || log.speaker, "原始日志"))} · ${esc(fmtTime(log.timestamp || log.created_at))}</div><pre class="cell-pre pre-wrap">${esc(_text(log.content ?? log.text ?? log.message, "（空日志）"))}</pre></div>`).join("") : '<div class="fs-13 t3">没有可追溯的来源日志。</div>'}</div>
+      ${event.status === "conflict" ? (candidates.length ? `<div class="note note--warn mt-3"><span>存在同类型、同主体和同关系的已确认事实。请先选择一条要替代的旧事实，再确认当前条目。</span></div><div class="form-group mt-2"><label for="narrativeReplaceEvent">要替代的旧事实</label><select class="field field--wide" id="narrativeReplaceEvent" required><option value="">请选择要替代的旧事实</option>${candidates.map(item => `<option value="${esc(item.event_id)}">#${esc(item.event_id)} · ${esc(`${_text(item.subject)} ${_text(item.predicate)} ${_text(item.object)}`)}</option>`).join("")}</select></div>` : '<div class="note note--warn mt-3"><span>未找到同类型、同主体和同关系且未被替代的已确认旧事实，可直接确认或拒绝当前条目。</span></div>') : ""}
+      <div class="form-group mt-3"><div class="cfg-field-label">来源日志</div>${logs.length ? logs.map((log, index) => `<div class="result-card mb-2"><div class="fs-12 t3 mb-1">来源 ${index + 1} · ${esc(_text(log.role || log.sender_name || log.speaker, "原始日志"))} · ${esc(fmtTime(log.timestamp || log.created_at))}</div><pre class="cell-pre pre-wrap">${esc(_text(log.content ?? log.text ?? log.message, "（空日志）"))}</pre></div>`).join("") : '<div class="fs-13 t3">没有可追溯的来源日志。</div>'}</div>
       ${reviewable ? `<div class="row-wrap mt-3"><button type="button" class="btn btn--filled" data-action="narrative-fact-review" data-id="${esc(id)}" data-review="confirm">确认事实</button><button type="button" class="btn btn--gray" data-action="narrative-fact-review" data-id="${esc(id)}" data-review="reject">拒绝条目</button></div>` : ""}`;
   } catch (error) {
     if (epoch !== modalEpoch || S._modalState !== modalState) return;
@@ -665,15 +692,18 @@ async function showSceneDetail(elOrId) {
   const id = _idOf(elOrId);
   if (!id) return;
   const scope = selectedScope;
-  const epoch = refreshEpoch;
+  const scopeKey = _scopeKey(scope);
+  const rEpoch = refreshEpoch;
+  // P1-11：独立 sceneDetailEpoch 防止快速切换场景详情时旧响应覆盖新详情。
+  const detailEpoch = ++sceneDetailEpoch;
   _setHtml("#sceneDetail", '<div class="fs-13 t3">场景详情加载中…</div>');
   try {
     const data = await api(`/scene/get?${_query(scope, { scene_id: id })}`);
-    if (epoch !== refreshEpoch || _scopeKey(selectedScope) !== _scopeKey(scope)) return;
+    if (detailEpoch !== sceneDetailEpoch || rEpoch !== refreshEpoch || _scopeKey(selectedScope) !== scopeKey) return;
     _renderSceneDetail(data?.scene, data?.recap);
     $("#sceneDetail")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (error) {
-    if (epoch !== refreshEpoch) return;
+    if (detailEpoch !== sceneDetailEpoch || rEpoch !== refreshEpoch || _scopeKey(selectedScope) !== scopeKey) return;
     _setHtml("#sceneDetail", `<div class="fs-13 t-danger">场景详情加载失败：${esc(error.message)}</div>`);
   }
 }

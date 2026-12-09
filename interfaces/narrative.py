@@ -32,6 +32,25 @@ class NarrativeService:
         self.store = store
         self._health = deque(maxlen=20)
         self.last_error = None
+        # P1-8：跟踪在途 ledger_extract 任务，clear_scope / clear_session 时及时取消。
+        self._inflight: dict[str, tuple[str, str]] = {}
+        if store is not None:
+            store._on_clear_scope = self.cancel_scope
+
+    def cancel_scope(self, scope_id: str, persona_id: str | None = None) -> int:
+        """取消同作用域（或指定角色）的在途候选抽取任务。"""
+        registry = getattr(self.plugin, "task_registry", None)
+        if registry is None:
+            return 0
+        cancelled = 0
+        for task_id, (sid, pid) in list(self._inflight.items()):
+            if sid != str(scope_id):
+                continue
+            if persona_id is not None and pid != str(persona_id):
+                continue
+            if registry.cancel(task_id) is not None:
+                cancelled += 1
+        return cancelled
 
     async def prompt(self, turn) -> dict:
         """前台零模型调用；pending/conflict 永远不会进入权威工作集。"""
@@ -96,6 +115,8 @@ class NarrativeService:
             signal_words=cfg.narrative_signal_words,
             idle_count=cursor["idle_count"], idle_turns=cfg.narrative_idle_turns,
             numeric_threshold=cfg.narrative_numeric_delta_threshold)
+        expected_generation = await self.store.session_generation(
+            turn.scope_id, turn.persona_id)
         allowed = await self.store.begin_turn(
             turn, trigger["reasons"] if trigger["triggered"] else ())
         if not allowed:
@@ -120,35 +141,54 @@ class NarrativeService:
         reasons = list(trigger["reasons"])
 
         async def extract(handle):
+            task_id = getattr(handle.record, "task_id", "")
+            if task_id:
+                self._inflight[task_id] = (turn.scope_id, turn.persona_id)
             identity = {**turn.to_dict(), "source_umo": turn.origin_umo,
                         "turn_kind": "background", "_turn_context": turn}
             try:
                 with self.plugin._usage.bind(identity):
                     result = await self._extract_once(
-                        handle, turn, before_copy, after_copy, recent, reasons)
+                        handle, turn, before_copy, after_copy, recent, reasons,
+                        expected_generation=expected_generation)
                 self._health.append(True)
                 self.last_error = None
                 return result
             except asyncio.CancelledError:
-                await asyncio.shield(self.store.finish_turn(
-                    turn.turn_id, "skipped", "CancelledError"))
+                # P2-6：关库或恢复期间 finish_turn 可能失败，吞掉二次异常避免掩盖取消语义。
+                try:
+                    await asyncio.shield(self.store.finish_turn(
+                        turn.turn_id, "skipped", "CancelledError"))
+                except Exception as finish_exc:
+                    logger.debug("[Quill Ledger] 取消后回写状态失败（忽略）: %s",
+                                 type(finish_exc).__name__)
                 raise
             except Exception as exc:
                 self._health.append(False)
                 self.last_error = type(exc).__name__
-                await asyncio.shield(self.store.finish_turn(
-                    turn.turn_id, "failed", type(exc).__name__))
+                try:
+                    await asyncio.shield(self.store.finish_turn(
+                        turn.turn_id, "failed", type(exc).__name__))
+                except Exception as finish_exc:
+                    logger.debug("[Quill Ledger] 失败后回写状态失败（忽略）: %s",
+                                 type(finish_exc).__name__)
                 # 健康度只记录异常类别；模型原文和日志正文不写错误报告。
                 logger.warning("[Quill Ledger] 本轮候选抽取失败（%s），已丢弃未完成候选",
                                type(exc).__name__)
                 return {"status": "failed", "error_class": type(exc).__name__}
+            finally:
+                if task_id:
+                    self._inflight.pop(task_id, None)
 
         record, reused = self.plugin._start_task(
             "ledger_extract", turn.turn_id, extract)
+        if not reused and getattr(record, "task_id", ""):
+            self._inflight[record.task_id] = (turn.scope_id, turn.persona_id)
         return {"status": "reused" if reused else "started",
                 "task_id": record.task_id, "reasons": reasons}
 
-    async def _extract_once(self, handle, turn, before, after, recent, reasons):
+    async def _extract_once(self, handle, turn, before, after, recent, reasons,
+                            *, expected_generation=None):
         provider_id = (self.plugin.config.narrative_extract_provider_id
                        or self.plugin.config.rag_llm_provider_id)
         if not provider_id:
@@ -166,26 +206,37 @@ class NarrativeService:
         if text is None:
             text = getattr(response, "text", "")
         candidates = parse_extraction(str(text or ""))
-        stored = []
+        await handle.checkpoint(message=f"正在校验并保存 {len(candidates)} 条候选")
+        prepared = []
         for index, candidate in enumerate(candidates):
-            await handle.checkpoint(message=f"正在保存候选 {index + 1}/{len(candidates)}")
             # 稳定 ID 防重；来源只采用冻结轮次，绝不采信模型伪造的 turn/log。
             digest = hashlib.sha256(json.dumps(
                 [turn.turn_id, index, candidate.get("kind"), candidate.get("subject"),
                  candidate.get("predicate"), candidate.get("object")],
                 ensure_ascii=False).encode()).hexdigest()
-            row = await self.store.add_event(
-                turn.scope_id, turn.persona_id,
-                candidate.get("kind") or "fact", candidate["subject"],
-                candidate["predicate"], candidate["object"], source="model",
-                confidence=candidate.get("confidence", 0.5),
-                known_by=candidate.get("known_by") or [],
-                source_turn_id=turn.turn_id, source_log_id=None,
-                event_time=candidate.get("event_time"),
-                story_time=candidate.get("story_time"),
-                extractor_version="m8.single_shot.v1", event_id=digest)
-            stored.append(row)
-        await self.store.finish_turn(turn.turn_id, "completed")
+            prepared.append({
+                "kind": candidate.get("kind") or "fact",
+                "subject": candidate["subject"],
+                "predicate": candidate["predicate"],
+                "object": candidate["object"],
+                "confidence": candidate.get("confidence", 0.5),
+                "known_by": candidate.get("known_by") or [],
+                "event_time": candidate.get("event_time"),
+                "story_time": candidate.get("story_time"),
+                "extractor_version": "m8.single_shot.v1",
+                "event_id": digest,
+            })
+        # P1-8：在单事务内复核 running 状态、scope revision、turn 状态与 session_generations，
+        # 任何一项失配即丢弃候选，不产生幽灵回写。
+        committed = await self.store.commit_extracted_events(
+            turn, prepared, expected_generation=expected_generation)
+        if not committed.get("applied"):
+            result = {"status": "skipped", "reason": committed.get("reason") or "stale_turn",
+                      "reasons": reasons, "candidate_count": 0,
+                      "pending_count": 0, "conflict_count": 0}
+            handle.record.result = result
+            return result
+        stored = committed.get("events") or []
         result = {"status": "completed", "reasons": reasons,
                   "candidate_count": len(stored),
                   "pending_count": sum(row.get("status") == "pending" for row in stored),

@@ -28,6 +28,9 @@ async def _resume(plugin, operation):
         raise StorageError("存在不受支持的待恢复操作，已保留记录")
     counts = payload.get("counts") or {"memories": 0, "chat_logs": 0}
     if phase == "registered":
+        narrative_service = getattr(plugin, "narrative_service", None)
+        if narrative_service is not None and hasattr(narrative_service, "cancel_scope"):
+            narrative_service.cancel_scope(scope, persona)
         counts = await store.clear_session(operation["session_id"], memories=kind == "clear_memory",
                                            logs=True, operation_id=operation_id)
         phase = "database_done"

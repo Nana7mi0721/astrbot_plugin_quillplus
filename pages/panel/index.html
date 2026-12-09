@@ -739,7 +739,7 @@
       <div class="page-head-bar"><div class="page-head-bar-inner">
         <div class="page-head"><h2>剧情工作台</h2><span class="page-sub">确认发生过什么，管理下一段要继续什么</span></div>
         <div class="toolbar">
-          <select class="field" id="narrativeScope" aria-label="选择剧情会话范围"><option value="">加载中…</option></select>
+          <select class="field w-auto" id="narrativeScope" aria-label="选择剧情会话范围"><option value="">加载中…</option></select>
           <button type="button" class="btn btn--gray" data-action="narrative-refresh"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>刷新</button>
           <button type="button" class="btn btn--gray" id="narrativeNewFact" data-action="narrative-fact-new">新建事实</button>
           <button type="button" class="btn btn--filled" id="narrativeNewScene" data-action="narrative-scene-new"><svg class="icon icon--sm" aria-hidden="true"><use href="#i-plus"/></svg>新建场景</button>
@@ -889,10 +889,10 @@
             <div class="trace-sim-form">
               <textarea class="field" id="simText" rows="3" placeholder="粘贴用户输入或几轮对话，测试会命中哪些世界书与素材" aria-label="模拟输入"></textarea>
               <div class="row-wrap">
-                <select class="field" id="simPersona" style="width:auto;min-width:min(180px, 100%)" aria-label="角色卡">
+                <select class="field w-auto trace-sim-select" id="simPersona" aria-label="角色卡">
                   <option value="">不选角色卡（不加载世界书、素材和文档）</option>
                 </select>
-                <input type="text" class="field flex-1" id="simVars" style="min-width:min(180px, 100%)" placeholder='模拟状态变量（可选），如 {"好感度": 85}' aria-label="会话变量">
+                <input type="text" class="field flex-1" id="simVars" placeholder='模拟状态变量（可选），如 {"好感度": 85}' aria-label="会话变量">
                 <button type="button" class="btn btn--filled btn--sm" data-action="trace-simulate">
                   <svg class="icon icon--sm" aria-hidden="true"><use href="#i-flask"/></svg>运行模拟
                 </button>
@@ -1385,12 +1385,12 @@
 
         <!-- ══ M8 剧情工作台 ══ -->
         <section class="cfg-section" id="sec-narrative">
-          <div class="cfg-section-head"><h2>剧情工作台</h2><span class="cfg-section-sub">账本与场景默认不注入；自动候选抽取独立 opt-in</span></div>
+          <div class="cfg-section-head"><h2>剧情工作台</h2><span class="cfg-section-sub">账本与场景默认不注入；自动候选抽取需手动开启</span></div>
           <div class="card"><div class="card-head"><h3>叙事连续性</h3><span class="card-head-sub">关闭后数据仍保留，旧 RP 链路不受影响</span></div><div class="card-body"><div class="card-body-inner">
-            <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-narrative-ledger">注入已确认账本</label><div class="row-desc">pending、冲突、拒绝和已替代事实不会注入。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-narrative-ledger"><span class="switch-track"></span></label></div></div>
+            <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-narrative-ledger">注入已确认账本</label><div class="row-desc">待确认、冲突、已拒绝和已替代事实不会注入。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-narrative-ledger"><span class="switch-track"></span></label></div></div>
             <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-narrative-scene">注入当前场景计划</label><div class="row-desc">目标与未解线索明确标为计划，不代表已经发生。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-narrative-scene"><span class="switch-track"></span></label></div></div>
             <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-narrative-extract">自动单发候选抽取</label><div class="row-desc">额外模型调用，默认关闭；输出只进入待确认或冲突队列。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-narrative-extract"><span class="switch-track"></span></label></div></div>
-            <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-provider">抽取模型提供商</label><select class="field field--wide" id="c-narrative-provider"></select><span class="hint">留空沿用 RAG 摘要模型；未配置时不会发起请求。</span></div>
+            <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-provider">抽取模型提供商</label><select class="field field--wide" id="c-narrative-provider"></select><span class="hint">留空沿用记忆摘要模型；未配置时不会发起请求。</span></div>
             <div class="cfg-cols">
               <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-timeout">抽取超时（秒）</label><input class="field" type="number" id="c-narrative-timeout" min="1" max="30" value="8"></div>
               <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-idle">连续未抽取兜底轮数</label><input class="field" type="number" id="c-narrative-idle" min="1" max="100" value="8"></div>

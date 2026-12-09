@@ -9,6 +9,7 @@ AstrBot 启动时扫描 _conf_schema.json，实例化 AstrBotConfig(dict) 注入
 
 from __future__ import annotations
 
+import math
 import re
 
 from .quill.services.statusbar.dialect import parse_dialect_overrides
@@ -16,6 +17,8 @@ from .quill.services.statusbar.dialect import parse_dialect_overrides
 
 # 状态栏默认字段（当 config 解析失败时的硬编码回退）
 _DEFAULT_LOVE_FIELDS = ["好感度", "关系阶段", "心情", "位置", "穿着", "当前想法"]
+# P1-3：与 _conf_schema.json / config.js 对齐的剧情信号词默认值，避免升级用户缺键时静默失效。
+_DEFAULT_NARRATIVE_SIGNAL_WORDS = "离开|抵达|获得|失去|受伤|约定|完成|揭露"
 
 # 纯文本平台的内置默认不再维护第二份名单：M4.3 起由
 # quill/services/statusbar/dialect.py 的 PROFILES 统一持有。plain_platforms
@@ -37,16 +40,19 @@ def _safe_int(value, default: int = 0) -> int:
         if isinstance(value, bool):
             return int(value)
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
 def _safe_float(value, default: float = 0.0) -> float:
-    """S3-9: 安全 float 转换，非法值回退默认值，防止配置解析崩溃。"""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
+    """S3-9/P2-4: 安全 float 转换，非法或非有限值（NaN/Inf）回退默认值，防止配置解析崩溃。"""
+    if isinstance(value, bool):
         return default
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return result if math.isfinite(result) else default
 
 
 def _safe_bool(value, default: bool = False) -> bool:
@@ -260,9 +266,14 @@ class QuillConfig:
             100, max(1, _safe_int(narrative.get("idle_turns", 8), 8)))
         self.narrative_numeric_delta_threshold: float = max(
             0.0, _safe_float(narrative.get("numeric_delta_threshold", 5), 5.0))
+        _sig_raw = (
+            narrative.get("signal_words")
+            if "signal_words" in narrative and narrative.get("signal_words") is not None
+            else _DEFAULT_NARRATIVE_SIGNAL_WORDS
+        )
         self.narrative_signal_words: list[str] = [
             item.strip() for item in re.split(
-                r"[|,\n，]+", str(narrative.get("signal_words", "") or ""))
+                r"[|,\n，]+", str(_sig_raw or ""))
             if item.strip()
         ][:100]
         self.narrative_max_injected_events: int = min(
