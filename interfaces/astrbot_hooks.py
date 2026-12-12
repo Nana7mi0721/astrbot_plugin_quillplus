@@ -42,6 +42,7 @@ from .prompt_cache import apply_layout, split_rag, temporary_capability
 from .scopes import event_turn
 from ..quill.services.prompt_cache import CacheBlock, stable_seed
 
+import asyncio
 import json
 import time
 
