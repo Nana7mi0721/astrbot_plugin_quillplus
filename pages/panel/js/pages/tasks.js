@@ -62,10 +62,9 @@ async function refreshStorage() {
       return `<div class="cfg-row"><div class="cfg-row-text"><span class="cfg-row-title">${esc(labelOf(name, STORE_LABELS, name))}</span><span class="row-desc">${esc(detail)}</span></div><div class="cfg-row-control"><span class="badge ${s.available ? "badge--green" : "badge--red"}">${s.available ? "正常" : "异常"}</span></div></div>`;
     }).join("");
     const pending=storage.pending_operations || [];
-    const failedItems = pending.filter(r=>r.failure_count || r.error_class);
     const recovery=pending.length
       ? `<div class="note note--warn mt-3"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>有 ${pending.length} 项中断操作等待恢复，相关会话已暂缓写入。</span></div>` +
-        (failedItems.length ? `<ul class="task-recovery">${failedItems.map(r=>`<li title="${esc(r.operation_id)}">任务 #${esc(r.operation_id.slice(0,6))}：重试失败 ${esc(String(r.failure_count))} 次${r.error_class ? `<span class="t3" title="内部错误类型">（${esc(r.error_class)}）</span>` : ""}</li>`).join("")}</ul>` : "")
+        `<ul class="task-recovery">${pending.map(r=>`<li title="${esc(r.operation_id)}">任务 #${esc(String(r.operation_id || "").slice(0,6))}（${esc(r.kind || "op")} · ${esc(r.phase || "")}）${r.failure_count ? `：重试失败 ${esc(String(r.failure_count))} 次` : ""}${r.error_class ? `<span class="t3" title="内部错误类型">（${esc(r.error_class)}）</span>` : ""} <button type="button" class="btn btn--sm btn--gray ml-2" data-action="operation-retry" data-id="${esc(r.operation_id)}">重试恢复</button></li>`).join("")}</ul>`
       : "";
     const roBanner = storage.state_read_only
       ? '<div class="note note--warn mt-3"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>会话状态当前为只读保护，暂不写入原文件。</span></div>'
@@ -118,6 +117,17 @@ export function cancelTask(taskId) {
     try { await apiPost("tasks/cancel",{task_id:taskId}); await loadTasks(); }
     catch (error) { showToast(error.message); }
   }, false, "", { title: "取消后台任务", okText: "确认取消" });
+}
+export async function retryOperation(opId) {
+  if (!opId) return;
+  try {
+    await apiPost("operations/retry", { operation_id: opId });
+    showToast("中断操作已恢复完成", "success");
+    await loadTasks();
+  } catch (error) {
+    showToast(`重试恢复失败：${error.message}`, "error");
+    await refreshStorage();
+  }
 }
 export async function inspectScope() {
   const umo = readSelectOrManual($("#scope-umo"), $("#scope-umo-manual"));

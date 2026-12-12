@@ -86,6 +86,86 @@ class ContextCompactor:
         if len(files)+len(pending)>=500 or size>2000000 or sum(p.stat().st_size for p in files)+sum(pending)+size>50000000:
             raise CheckpointCapacityError('压缩检查点达到保护上限，请先备份并整理；本轮未删除原文')
 
+    def read_pointer(self, key: str) -> str | None:
+        """读取指定压缩键当前指向的不可变检查点 ID（纯只读）。"""
+        pointer = self.root / (str(key) + ".latest")
+        if not pointer.exists():
+            return None
+        try:
+            name = pointer.read_text(encoding="utf-8").strip()
+            if len(name) == 32 and all(c in "0123456789abcdef" for c in name):
+                return name
+        except OSError:
+            return None
+        return None
+
+    def restore_pointer(self, key: str, checkpoint_id: str | None) -> bool:
+        """M10 读档时原子恢复或移除 .latest 指针；绝不修改不可变检查点原文文件。"""
+        with self.save_lock:
+            self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            pointer = self.root / (str(key) + ".latest")
+            if not checkpoint_id:
+                pointer.unlink(missing_ok=True)
+                self.status.pop(key, None)
+                return True
+            cid = str(checkpoint_id).strip()
+            if len(cid) != 32 or any(c not in "0123456789abcdef" for c in cid):
+                return False
+            target = self.root / (cid + ".json")
+            if not target.exists():
+                return False
+            tmp = pointer.with_suffix("." + uuid4().hex[:8] + ".tmp")
+            try:
+                with tmp.open("w", encoding="utf-8") as fh:
+                    try:
+                        os.chmod(tmp, 0o600)
+                    except OSError:
+                        pass
+                    fh.write(cid)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp, pointer)
+            finally:
+                tmp.unlink(missing_ok=True)
+            self.status.pop(key, None)
+            return True
+
+    async def prune_unpinned(self, *, max_files: int = 400) -> int:
+        """清理超出阈值的旧检查点文件，但严格保护被存活存档引用的 pinned 检查点。"""
+        snap_store = getattr(self.plugin, "snapshot_store", None)
+        pinned: set[str] = set()
+        if snap_store is not None and hasattr(snap_store, "pinned_checkpoint_ids"):
+            pinned = await snap_store.pinned_checkpoint_ids()
+
+        def _do_prune() -> int:
+            with self.save_lock:
+                if not self.root.exists():
+                    return 0
+                active_ptrs = set()
+                for ptr in self.root.glob("*.latest"):
+                    try:
+                        active_ptrs.add(ptr.read_text(encoding="utf-8").strip())
+                    except OSError:
+                        pass
+                protected = pinned | active_ptrs
+                files = sorted(
+                    self.root.glob("*.json"),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                removed = 0
+                for p in files[max(1, int(max_files)):]:
+                    if p.stem in protected:
+                        continue
+                    try:
+                        p.unlink()
+                        removed += 1
+                    except OSError:
+                        pass
+                return removed
+
+        return await asyncio.to_thread(_do_prune)
+
     def reserve(self, record):
         # R4：在付费调用前预留文件数和最坏摘要体积；不同 scope 也不能抢占同一容量。
         with self.save_lock:

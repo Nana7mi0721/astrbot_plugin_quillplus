@@ -746,18 +746,57 @@
         </div>
       </div></div>
       <div class="page">
-        <div class="note mb-3"><span><b>已确认账本</b>只记录已发生事实；<b>场景目标与线索</b>是计划，不会自动变成事实。模型候选必须人工确认，角色独知事实不会注入其他角色。</span></div>
-        <div id="narrativeStatus" class="mb-3" aria-live="polite"></div>
-        <div class="card mb-4"><div class="card-head"><h3>当前场景</h3><span class="card-head-sub">跨入口共享同一逻辑会话与角色</span></div><div class="card-body"><div class="card-body-inner" id="currentScene"></div></div></div>
-        <div class="cfg-cols mb-4">
-          <div class="card"><div class="card-head"><h3>场景卡</h3><span class="card-head-sub">目标、人物、地点与未解线索</span></div><div class="card-body"><div class="card-body-inner" id="sceneList"></div></div></div>
-          <div class="card"><div class="card-head"><h3>场景详情与回顾</h3><span class="card-head-sub">来源撤回后会明确标旧</span></div><div class="card-body"><div class="card-body-inner" id="sceneDetail"></div></div></div>
+        <div class="row-wrap mb-3" role="tablist" aria-label="剧情工作台子视图">
+          <button type="button" class="btn btn--sm btn--filled" id="narrativeTabWorkspace" role="tab" aria-selected="true" data-action="narrative-subtab" data-subtab="workspace">场景与账本</button>
+          <button type="button" class="btn btn--sm btn--gray" id="narrativeTabSnapshots" role="tab" aria-selected="false" data-action="narrative-subtab" data-subtab="snapshots">存档与回放</button>
         </div>
-        <div class="card mb-4"><div class="card-head"><h3>剧情账本</h3><span class="card-head-sub">待确认、冲突与演进链</span></div><div class="card-body"><div class="card-body-inner">
-          <div class="table-wrap"><table class="data"><thead><tr><th>类型 / ID</th><th>事实内容与知悉范围</th><th>状态</th><th>置信度</th><th>时间</th><th>操作</th></tr></thead><tbody id="ledgerBody"><tr><td colspan="6" class="t3 tc">选择会话后加载</td></tr></tbody></table></div>
-          <div class="pager mt-3"><span class="pager-info" id="ledgerPageInfo"></span><div class="pager-nav"><button type="button" class="btn btn--gray" id="ledgerPrev" data-action="narrative-ledger-page" data-value="-1">上一页</button><button type="button" class="btn btn--gray" id="ledgerNext" data-action="narrative-ledger-page" data-value="1">下一页</button></div></div>
-        </div></div></div>
-        <div class="card"><div class="card-head"><h3>剧情时间线</h3><span class="card-head-sub">事实、场景、回顾与原始证据</span></div><div class="card-body"><div class="card-body-inner" id="timelineList"></div></div></div>
+
+        <div id="narrativeViewWorkspace">
+          <div class="note mb-3"><span><b>已确认账本</b>只记录已发生事实；<b>场景目标与线索</b>是计划，不会自动变成事实。模型候选必须人工确认，角色独知事实不会注入其他角色。</span></div>
+          <div id="narrativeStatus" class="mb-3" aria-live="polite"></div>
+          <div class="card mb-4"><div class="card-head"><h3>当前场景</h3><span class="card-head-sub">跨入口共享同一逻辑会话与角色</span></div><div class="card-body"><div class="card-body-inner" id="currentScene"></div></div></div>
+          <div class="cfg-cols mb-4">
+            <div class="card"><div class="card-head"><h3>场景卡</h3><span class="card-head-sub">目标、人物、地点与未解线索</span></div><div class="card-body"><div class="card-body-inner" id="sceneList"></div></div></div>
+            <div class="card"><div class="card-head"><h3>场景详情与回顾</h3><span class="card-head-sub">来源撤回后会明确标旧</span></div><div class="card-body"><div class="card-body-inner" id="sceneDetail"></div></div></div>
+          </div>
+          <div class="card mb-4"><div class="card-head"><h3>剧情账本</h3><span class="card-head-sub">待确认、冲突与演进链</span></div><div class="card-body"><div class="card-body-inner">
+            <div class="table-wrap"><table class="data"><thead><tr><th>类型 / ID</th><th>事实内容与知悉范围</th><th>状态</th><th>置信度</th><th>时间</th><th>操作</th></tr></thead><tbody id="ledgerBody"><tr><td colspan="6" class="t3 tc">选择会话后加载</td></tr></tbody></table></div>
+            <div class="pager mt-3"><span class="pager-info" id="ledgerPageInfo"></span><div class="pager-nav"><button type="button" class="btn btn--gray" id="ledgerPrev" data-action="narrative-ledger-page" data-value="-1">上一页</button><button type="button" class="btn btn--gray" id="ledgerNext" data-action="narrative-ledger-page" data-value="1">下一页</button></div></div>
+          </div></div></div>
+          <div class="card"><div class="card-head"><h3>剧情时间线</h3><span class="card-head-sub">事实、场景、回顾与原始证据</span></div><div class="card-body"><div class="card-body-inner" id="timelineList"></div></div></div>
+        </div>
+
+        <div id="narrativeViewSnapshots" hidden>
+          <div class="note mb-3"><span><b>单作用域安全存档</b>：完整保存当前会话与角色的可变记忆、账本、场景、规则状态与对话历史，不影响其他群/私聊；模型用量账单保持独立永不回滚。</span></div>
+          <div class="card mb-4">
+            <div class="card-head"><h3>存档管理与配额</h3><span class="card-head-sub">SHA-256 完整性校验 · 读档前自动备份可撤销</span></div>
+            <div class="card-body"><div class="card-body-inner">
+              <div id="snapshotQuotaBar" class="mb-3" aria-live="polite"></div>
+              <div class="table-wrap mb-3"><table class="data"><thead><tr><th>存档名称 / 类型</th><th>内容摘要</th><th>体积</th><th>创建时间</th><th>操作</th></tr></thead><tbody id="snapshotListBody"><tr><td colspan="5" class="t3 tc">选择会话后加载</td></tr></tbody></table></div>
+              <div class="row-wrap">
+                <button type="button" class="btn btn--filled" data-action="snapshot-create">新建存档</button>
+                <button type="button" class="btn btn--gray" id="snapshotUndoBtn" data-action="snapshot-undo-preview" disabled>撤销上次读档</button>
+                <button type="button" class="btn btn--gray" data-action="snapshot-refresh">刷新列表</button>
+              </div>
+            </div></div>
+          </div>
+          <div class="card mb-4">
+            <div class="card-head"><h3>双档对比</h3><span class="card-head-sub">比较两份存档的变量、账本、场景、线索与记忆变化</span></div>
+            <div class="card-body"><div class="card-body-inner">
+              <div class="row-wrap mb-3">
+                <select class="field w-auto" id="snapDiffFrom" aria-label="起始存档"><option value="">选择起始存档…</option></select>
+                <span class="fs-12 t3">对比至</span>
+                <select class="field w-auto" id="snapDiffTo" aria-label="目标存档"><option value="">选择对比存档…</option></select>
+                <button type="button" class="btn btn--filled btn--sm" data-action="snapshot-diff">对比差异</button>
+              </div>
+              <div id="snapshotDiffResult" aria-live="polite"><div class="fs-13 t3">选择两份存档后点击「对比差异」。</div></div>
+            </div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>章节回放（只读）</h3><span class="card-head-sub">浏览旧节点不会触发读档或改动当前剧情</span></div>
+            <div class="card-body"><div class="card-body-inner" id="snapshotReplayView" aria-live="polite"><div class="fs-13 t3">点击任意存档的「章节回放」可只读浏览当时场景、事实与对话摘要。</div></div></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1399,6 +1438,14 @@
             </div>
             <div class="cfg-field"><label class="cfg-field-label" for="c-narrative-signals">剧情信号词</label><textarea class="field field--wide" id="c-narrative-signals" rows="2"></textarea><span class="hint">竖线、逗号或换行分隔；只触发候选抽取，不自动确认。</span></div>
             <div class="cfg-field" data-config-advanced hidden><label class="cfg-field-label" for="c-narrative-prompt-chars">账本与场景字符预算</label><input class="field" type="number" id="c-narrative-prompt-chars" min="200" max="20000" step="100" value="2400"></div>
+          </div></div></div>
+          <div class="card mt-4"><div class="card-head"><h3>剧情存档与回放</h3><span class="card-head-sub">单作用域快照容量护栏，超限时拒绝存档不静默截断</span></div><div class="card-body"><div class="card-body-inner">
+            <div class="cfg-row"><div class="cfg-row-text"><label class="cfg-row-title" for="c-snapshot-auto-on-scene-end">场景完结时自动打里程碑档</label><div class="row-desc">在剧情工作台结束场景时自动保存一份 scene_milestone 存档。</div></div><div class="cfg-row-control"><label class="switch"><input type="checkbox" id="c-snapshot-auto-on-scene-end"><span class="switch-track"></span></label></div></div>
+            <div class="cfg-cols">
+              <div class="cfg-field"><label class="cfg-field-label" for="c-snapshot-max-per-scope">单会话手动存档上限</label><input class="field" type="number" id="c-snapshot-max-per-scope" min="1" max="200" value="20"><span class="hint">另自动保留最近 3 份读档前撤销档。</span></div>
+              <div class="cfg-field"><label class="cfg-field-label" for="c-snapshot-max-bytes-mb">单份存档压缩上限（MB）</label><input class="field" type="number" id="c-snapshot-max-bytes-mb" min="1" max="50" value="5"></div>
+              <div class="cfg-field"><label class="cfg-field-label" for="c-snapshot-total-quota-mb">全实例存档总配额（MB）</label><input class="field" type="number" id="c-snapshot-total-quota-mb" min="10" max="2048" value="100"></div>
+            </div>
           </div></div></div>
         </section>
 

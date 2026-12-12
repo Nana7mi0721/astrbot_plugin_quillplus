@@ -20,10 +20,14 @@
 | **输出后处理** | `main.py` 转发的 hook + `quill/services/statusbar/*` | 状态栏解析、Markdown 清理 |
 | **状态持久化** | `state.py` + `persona_manager.py` | 双轴隔离 + 原子写入 |
 | **用量与费用**（v5.3.5） | `quill/services/usage.py`（计数与会话状态）+ `quill_rag/usage_store.py`（台账与聚合）+ `interfaces/usage.py`（宿主适配） | 每次模型调用一行记录：输入/输出/缓存读写分列、缺失标未知、按币种与来源分桶记账 |
-| **后台任务**（v5.3.5） | `quill/services/tasks.py` + `interfaces/operations.py` | 长操作（记忆导入、手动总结）的进度、复用、安全取消，以及崩溃后按 phase 续做 |
-| **会话组**（v5.3.5，开发中） | `interfaces/groups.py` + `quill/services/shared_context.py` + `quill_rag/scope_store.py` | 多入口（群/私聊/WebChat）共享一段剧情；每条消息带入口与说话人标注，当前请求标注「本入口/别处」 |
-| **上下文压缩**（v5.3.5，默认关闭） | `interfaces/context_compact.py` | 超上限时把旧历史压成摘要，原文先落检查点；失败只告警、保留历史 |
-| **Web 面板** | `web_routes.py`(HTTP) + `_route_core.py`(纯逻辑) + `pages/panel/` | 配置与内容管理界面（十个页面） |
+| **后台任务**（v5.3.5） | `quill/services/tasks.py` + `interfaces/operations.py` | 长操作（记忆导入、手动总结、知识页刷新、检索评估）的进度、复用、作用域排空与崩溃后按 phase 续做 |
+| **会话组**（v5.3.5） | `interfaces/groups.py` + `quill/services/shared_context.py` + `quill_rag/scope_store.py` | 多入口（群/私聊/WebChat）共享一段剧情；每条消息带入口与说话人标注，当前请求标注「本入口/别处」 |
+| **上下文压缩与缓存治理**（v5.3.5–M2.5） | `interfaces/context_compact.py` + `interfaces/prompt_cache.py` + `quill/services/history_scrub.py` | 稳定前缀布局、采样窗口、旧布局尾段清理与原文检查点压缩（受存活存档 pin 保护） |
+| **角色卡互通与世界书编排**（v5.3.6，M4–M5） | `persona_manager.py` + `worldbook.py` + `quill/services/worldbook_rules.py` | V1/V2/V3/CHARX/APNG/YAML 等多格式导入导出、平台状态栏方言、粘性/冷却/延迟/互斥组/受限递归与 `@@depth` |
+| **分层记忆与知识页**（v5.3.6，M6） | `quill_rag/memory_store.py` + `quill/services/memory_dedup.py` | 四类分层记忆软失效、近重复对照、时间/人物召回、角色知识页与多路检索评估 |
+| **剧情工作台**（M8） | `quill_rag/ledger_store.py` + `interfaces/narrative.py` + `quill/services/narrative.py` | 已确认事实账本、角色知悉视野、场景卡/线索/回顾、时间线与可选单发候选抽取 |
+| **可靠存读档与回放**（M10） | `quill/services/snapshot.py` + `quill_rag/snapshot_store.py` + `interfaces/snapshots.py` | 按逻辑会话（`scope_id + persona_id`）全量可变行快照、6 步可重入读档、自动备份撤销、双档 Diff 与只读章节回放（账单独立不回滚） |
+| **Web 面板** | `web_routes.py`(HTTP) + `_route_core.py`(纯逻辑) + `pages/panel/` | 配置与内容管理界面（十一个主页面；剧情工作台内置「场景与账本」「存档与回放」双子页） |
 
 与 AstrBot 原生数据的两处接入（v5.3.2，均为**只读**，不改动 AstrBot 侧数据）：
 

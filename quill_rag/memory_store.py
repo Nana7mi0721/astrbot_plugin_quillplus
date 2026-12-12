@@ -268,19 +268,27 @@ class MemoryStore:
                         await self._conn.execute(f"DROP TRIGGER IF EXISTS {trigger}")
                     await self._conn.execute("DROP TABLE memories_fts")
                 await self._conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(summary, content, tokenize='trigram')")
+                # M10/FTS 触发器修复：trg_memories_status_updated_insert 在 INSERT 后会
+                # UPDATE status_updated_at；旧 memories_au 未限定列，会先插一次 FTS，
+                # 随后 memories_ai 再插同一 rowid 触发 IntegrityError。限定更新列并去重插入。
+                await self._conn.execute("DROP TRIGGER IF EXISTS memories_ai")
+                await self._conn.execute("DROP TRIGGER IF EXISTS memories_au")
                 for suffix, event, body in (
-                    ("ai", "INSERT", "INSERT INTO memories_fts(rowid,summary,content) VALUES(new.id,new.summary,new.chat_summary);"),
+                    ("ai", "INSERT", "DELETE FROM memories_fts WHERE rowid=new.id; INSERT INTO memories_fts(rowid,summary,content) VALUES(new.id,new.summary,new.chat_summary);"),
                     ("ad", "DELETE", "DELETE FROM memories_fts WHERE rowid=old.id;"),
-                    ("au", "UPDATE", "DELETE FROM memories_fts WHERE rowid=old.id; INSERT INTO memories_fts(rowid,summary,content) VALUES(new.id,new.summary,new.chat_summary);"),
+                    ("au", "UPDATE OF summary, chat_summary", "DELETE FROM memories_fts WHERE rowid=old.id; INSERT INTO memories_fts(rowid,summary,content) VALUES(new.id,new.summary,new.chat_summary);"),
                 ):
                     await self._conn.execute(f"CREATE TRIGGER IF NOT EXISTS memories_{suffix} AFTER {event} ON memories BEGIN {body} END")
                 # 只补漏行，不在每次启动重建或重写已存数据。
                 await self._conn.execute("INSERT INTO memories_fts(rowid,summary,content) SELECT id,summary,chat_summary FROM memories WHERE id NOT IN (SELECT rowid FROM memories_fts)")
                 from .scope_store import create_scope_tables
                 from .ledger_store import create_ledger_tables
+                from .snapshot_store import create_snapshot_tables
                 await create_scope_tables(self._conn)
                 # M8：账本、场景与回顾共用本库同一事务，不新建 RP 数据库。
                 await create_ledger_tables(self._conn)
+                # M10：存档索引表（载荷 .json.gz 独立原子落盘）。
+                await create_snapshot_tables(self._conn)
                 self.schema_status["previous_version"]=self.schema_status["version"]
                 self.schema_status["version"]=await finish_database(self._conn,kind="memory")
             except BaseException:

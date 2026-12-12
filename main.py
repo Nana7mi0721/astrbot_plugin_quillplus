@@ -183,6 +183,18 @@ async def _quill_dispatch(plugin, event: AstrMessageEvent, args: str) -> None:
     if arg1_lower == "reset":
         await _cmds.quill_reset(plugin, event,rest)
         return
+    if arg1_lower == "save":
+        await _cmds.quill_save(plugin, event, rest)
+        return
+    if arg1_lower == "saves":
+        await _cmds.quill_saves(plugin, event)
+        return
+    if arg1_lower == "load":
+        await _cmds.quill_load(plugin, event, rest)
+        return
+    if arg1_lower == "undo-load":
+        await _cmds.quill_undo_load(plugin, event, rest)
+        return
     if arg1_lower == "debug":
         await _cmds.quill_debug(plugin, event)
         return
@@ -477,9 +489,11 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
         self.rag_retriever = None
         self.rag_kb_source = None  # AstrBot 内置知识库源（无自建句柄，仅引用）
         self.rag_doc_groups = None  # 插件文档分组的元数据存储（JSON）
-        # P1-7：显式初始化 M8 组件，避免记忆库不可用或恢复关闭期抛 AttributeError。
+        # P1-7：显式初始化 M8/M10 组件，避免记忆库不可用或恢复关闭期抛 AttributeError。
         self.ledger_store = None
         self.narrative_service = None
+        self.snapshot_store = None
+        self.snapshot_service = None
 
         logger.info(f"[Quill] 插件构造完成 | {self.config}")
 
@@ -846,6 +860,8 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
             self.rag_memory_store = None
             self.ledger_store = None
             self.narrative_service = None
+            self.snapshot_store = None
+            self.snapshot_service = None
             memory_store = None
             try:
                 memory_store = MemoryStore(mem_db)
@@ -853,12 +869,16 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 self.rag_memory_store = memory_store
                 from .quill_rag.ledger_store import LedgerStore
                 from .interfaces.narrative import NarrativeService
+                from .quill_rag.snapshot_store import SnapshotStore
+                from .interfaces.snapshots import SnapshotService
                 self.ledger_store = LedgerStore(memory_store)
                 # P2-6：启动或恢复后收敛上次中断残留的 running 抽取记录。
                 recovered = await self.ledger_store.recover_orphaned_runs()
                 if recovered:
                     logger.info("[Quill Ledger] 已收敛 %d 条残留 running 抽取记录", recovered)
                 self.narrative_service = NarrativeService(self, self.ledger_store)
+                self.snapshot_store = SnapshotStore(memory_store, self.paths["data_root"] or self.paths["state_dir"])
+                self.snapshot_service = SnapshotService(self, self.snapshot_store)
             except Exception as exc:
                 self._rag_storage_status['memory'] = getattr(memory_store,'schema_status',{}) or {'available':False,'error':type(exc).__name__}
                 logger.error("[Quill RAG] 记忆库不可用，文档检索继续初始化: %s", type(exc).__name__)
@@ -952,6 +972,8 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
         self.rag_memory_store = None
         self.ledger_store = None
         self.narrative_service = None
+        self.snapshot_store = None
+        self.snapshot_service = None
         self.rag_vector_store = None
         self.rag_embedding = None
         self.rag_reranker = None
@@ -1143,6 +1165,8 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 and getattr(self, "rag_retriever", None) is not None
                 and getattr(self, "ledger_store", None) is not None
                 and getattr(self, "narrative_service", None) is not None
+                and getattr(self, "snapshot_store", None) is not None
+                and getattr(self, "snapshot_service", None) is not None
             )
             if not reload_ok:
                 logger.warning("[Quill] 备份恢复后 RAG 组件未完整重建")
@@ -2718,13 +2742,18 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
         extra_info = {}
         try:
             # M2：同一请求重复经过插件时不重记日志、不开第二个摘要、不叠加提示。
-            from .interfaces.request_guard import begin_request, finish_request
+            from .interfaces.request_guard import begin_request, finish_request, is_scope_blocked
             prepared_record = begin_request(event, req)
             if prepared_record is None:
                 return
             identity = {}
             await self.shared_scopes.acquire(event)
             turn = await freeze_turn(self, event)
+            # M10 作用域写屏障：仅阻断正在读档/撤销读档的目标 scope，不影响其他群/私聊。
+            if is_scope_blocked(turn.scope_id):
+                event.set_result(event.plain_result("当前会话正在执行读档，请稍候片刻再试。"))
+                event.stop_event()
+                return
             try:
                 if not await self.shared_scopes.prepare(event,req,turn):
                     return

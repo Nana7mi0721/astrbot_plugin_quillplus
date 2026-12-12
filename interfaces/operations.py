@@ -22,6 +22,11 @@ async def _resume(plugin, operation):
         raise StorageError('待恢复操作的归属信息无效，已保留原记录并暂停相关会话')
     scope, persona = payload["scope_id"], payload["persona_id"]
     kind, phase, operation_id = operation["kind"], operation["phase"], operation["operation_id"]
+    if kind in ("load_snapshot", "undo_load"):
+        snap_service = getattr(plugin, "snapshot_service", None)
+        if snap_service is None:
+            raise StorageError("存档恢复服务未就绪，已保留待恢复记录并暂停相关会话")
+        return await snap_service.resume_operation(operation)
     if phase not in ('registered','database_done','state_done'):
         raise StorageError('待恢复操作阶段无效，已保留原记录')
     if kind not in ("clear_memory", "reset_conversation"):
@@ -78,7 +83,31 @@ async def recover_operations(plugin, *, scope_id=None):
                     blocked += 1
                     logger.error('[Quill Recovery] 操作 %s 恢复失败（%s），保留阶段并阻止相关会话继续', latest['operation_id'], type(exc).__name__)
     if blocked and scope_id is not None:
-        raise StorageError("此会话有未完成的清理/重置，已暂停生成；请在任务页检查存储并稍后重试", detail="scope_recovery_blocked")
+        raise StorageError("此会话有未完成的清理/重置/读档恢复，已暂停生成；请在任务页检查存储并点击重试", detail="scope_recovery_blocked")
+
+
+async def retry_operation(plugin, operation_id: str) -> dict:
+    """M10：供面板「任务」页一键重试失败/挂起的持久操作（绕过退避计时立即续做）。"""
+    store = getattr(plugin, "rag_memory_store", None)
+    if store is None or not getattr(store, "_writable", False):
+        raise StorageError("记忆库不可写，无法重试恢复操作")
+    op_id = str(operation_id or "").strip()
+    if not op_id:
+        raise ValueError("缺少 operation_id")
+    pending = await store.pending_operations(operation_id=op_id)
+    if not pending:
+        raise ValueError(f"未找到待恢复操作: {op_id}")
+    op = pending[0]
+    lock = _locks.setdefault(op["session_id"], asyncio.Lock())
+    async with lock:
+        latest = next(iter(await store.pending_operations(operation_id=op_id)), None)
+        if not latest:
+            return {"operation_id": op_id, "status": "completed"}
+        try:
+            return await _resume(plugin, latest)
+        except Exception as exc:
+            await store.fail_operation(latest["operation_id"], exc)
+            raise
 
 
 async def run_scope_operation(plugin, kind, scope_id, persona_id, *, origin_umo=None, expected_revision=None):

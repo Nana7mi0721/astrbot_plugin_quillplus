@@ -3,13 +3,14 @@ import { S } from "../state.js";
 import { api, apiPost } from "../api.js";
 import { closeModal, openModal } from "../components/modal.js";
 import { sandboxConfirm, showToast } from "../components/feedback.js";
+import { loadSnapshots } from "../components/snapshots.js";
 import { $, $$, esc, fmtTime, withBusy } from "../utils.js";
 
 export {
   changeLedgerPage, endScene, loadNarrative, onNarrativeScopeChange,
   openFactEditor, openSceneEditor, refreshNarrative, reviewFact, saveFact,
   saveNarrativeModal, saveScene, setClueStatus, showFactDetail,
-  showSceneDetail, switchScene,
+  showSceneDetail, switchNarrativeSubtab, switchScene,
 };
 
 const LEDGER_PER_PAGE = 50;
@@ -31,6 +32,33 @@ let detailEvent = null;
 let refreshEpoch = 0;
 let sceneDetailEpoch = 0;
 let modalEpoch = 0;
+let activeSubtab = "workspace";
+
+function switchNarrativeSubtab(elOrTab) {
+  const tab = typeof elOrTab === "string"
+    ? elOrTab
+    : (elOrTab?.dataset?.subtab || "workspace");
+  activeSubtab = tab === "snapshots" ? "snapshots" : "workspace";
+  const wsView = $("#narrativeViewWorkspace");
+  const snapView = $("#narrativeViewSnapshots");
+  const wsBtn = $("#narrativeTabWorkspace");
+  const snapBtn = $("#narrativeTabSnapshots");
+  if (wsView) wsView.hidden = activeSubtab !== "workspace";
+  if (snapView) snapView.hidden = activeSubtab !== "snapshots";
+  if (wsBtn) {
+    wsBtn.classList.toggle("btn--filled", activeSubtab === "workspace");
+    wsBtn.classList.toggle("btn--gray", activeSubtab !== "workspace");
+    wsBtn.setAttribute("aria-selected", activeSubtab === "workspace" ? "true" : "false");
+  }
+  if (snapBtn) {
+    snapBtn.classList.toggle("btn--filled", activeSubtab === "snapshots");
+    snapBtn.classList.toggle("btn--gray", activeSubtab !== "snapshots");
+    snapBtn.setAttribute("aria-selected", activeSubtab === "snapshots" ? "true" : "false");
+  }
+  if (activeSubtab === "snapshots") {
+    loadSnapshots(selectedScope);
+  }
+}
 
 function _scopeKey(scope) {
   return JSON.stringify([String(scope?.scope_id || ""), String(scope?.persona_id || "")]);
@@ -314,10 +342,17 @@ async function _loadCurrentSceneDetail(scope, epoch) {
 }
 
 async function _refresh(scope) {
-  if (!scope) { _clearWorkspace(); return; }
+  if (!scope) {
+    _clearWorkspace();
+    if (activeSubtab === "snapshots") loadSnapshots(null);
+    return;
+  }
   const epoch = ++refreshEpoch;
   sceneDetailEpoch++;
   selectedScope = scope;
+  if (activeSubtab === "snapshots") {
+    loadSnapshots(scope);
+  }
   _setHtml("#narrativeStatus", '<span class="t3">正在加载功能状态…</span>');
   _setHtml("#ledgerBody", '<tr><td colspan="6" class="t3 tc">事实台账加载中…</td></tr>');
   _setHtml("#timelineList", '<div class="fs-13 t3 tc p-3">时间线加载中…</div>');

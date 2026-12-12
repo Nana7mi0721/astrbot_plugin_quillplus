@@ -5,6 +5,28 @@
 
 import hashlib
 
+# M10 作用域级写屏障：仅阻断正在执行读档/撤销读档的目标 scope_id，绝不阻塞全局会话。
+scope_barriers: set[str] = set()
+
+
+def acquire_scope_barrier(scope_id: str) -> bool:
+    """获取单作用域写屏障；已被占用时返回 False。"""
+    sid = str(scope_id or "").strip()
+    if not sid or sid in scope_barriers:
+        return False
+    scope_barriers.add(sid)
+    return True
+
+
+def release_scope_barrier(scope_id: str) -> None:
+    """释放单作用域写屏障（幂等）。"""
+    scope_barriers.discard(str(scope_id or "").strip())
+
+
+def is_scope_blocked(scope_id: str) -> bool:
+    """检查目标作用域是否正处于读档写屏障中。"""
+    return str(scope_id or "").strip() in scope_barriers
+
 
 def _signature(req):
     # 摘要只在事件生命周期内比较，不入日志或存储；上下文重置也应触发重装配。

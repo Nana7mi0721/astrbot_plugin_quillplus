@@ -746,6 +746,83 @@ class StateManager:
             self._mark_dirty()
         await self._persist()
 
+    async def capture_scope_state(
+        self, scope_id: str, persona_id: str, member_umos: list[str] | None = None
+    ) -> dict:
+        """M10：捕获单个逻辑会话（scope_id + persona_id）的 JSON 运行态切片。"""
+        scope_id = str(scope_id)
+        persona_id = str(persona_id or "")
+        umos = list(dict.fromkeys([str(u) for u in (member_umos or []) if str(u)]))
+        if not umos and not scope_id.startswith("scope:"):
+            umos = [scope_id]
+        async with self._lock:
+            state = self._states.get(scope_id)
+            if state is not None:
+                bucket = copy.deepcopy(self._bucket(state, persona_id))
+                status_bar_mode = str(state.status_bar_mode or "auto")
+                stream_mode = str(state.stream_mode or "auto")
+                selected_persona = str(state.persona_id or "")
+            else:
+                bucket = copy.deepcopy(self._BUCKET_DEFAULTS)
+                status_bar_mode = "auto"
+                stream_mode = "auto"
+                selected_persona = persona_id
+            member_convs: dict[str, dict] = {}
+            for umo in umos:
+                st = self._states.get(umo)
+                member_convs[umo] = dict(st.persona_convs or {}) if st is not None else {}
+        return {
+            "scope_id": scope_id,
+            "persona_id": persona_id,
+            "selected_persona_id": selected_persona,
+            "bucket": bucket,
+            "status_bar_mode": status_bar_mode,
+            "stream_mode": stream_mode,
+            "member_persona_convs": member_convs,
+        }
+
+    async def restore_scope_state(
+        self, scope_id: str, persona_id: str, state_slice: dict
+    ) -> None:
+        """M10：原子替换目标 scope_id + persona_id 的 JSON 运行态分桶并立即落盘。"""
+        self._require_writable()
+        scope_id = str(scope_id)
+        persona_id = str(persona_id or "")
+        bucket_src = state_slice.get("bucket") if isinstance(state_slice, dict) else None
+        if not isinstance(bucket_src, dict):
+            bucket_src = {}
+        clean_bucket = {}
+        for k, default in self._BUCKET_DEFAULTS.items():
+            val = bucket_src.get(k, copy.deepcopy(default))
+            clean_bucket[k] = copy.deepcopy(val)
+        status_bar_mode = str(state_slice.get("status_bar_mode") or "auto")
+        if status_bar_mode not in ("auto", "on", "off"):
+            status_bar_mode = "auto"
+        stream_mode = str(state_slice.get("stream_mode") or "auto")
+        if stream_mode not in ("auto", "on", "off"):
+            stream_mode = "auto"
+
+        async with self._lock:
+            state = self._get_or_create(scope_id)
+            if not isinstance(state.persona_vars, dict):
+                state.persona_vars = {}
+            state.persona_vars[persona_id] = clean_bucket
+            state.persona_vars_schema = 1
+            state.status_bar_mode = status_bar_mode
+            state.stream_mode = stream_mode
+            # 若当前选中的正是被恢复的角色，同步投影顶层兼容字段
+            if (state.persona_id or "") == persona_id or not state.persona_id:
+                state.persona_id = persona_id
+                state.session_vars = copy.deepcopy(clean_bucket["session_vars"])
+                state.round_count = int(clean_bucket["round_count"] or 0)
+                state.quill_rounds = int(clean_bucket["quill_rounds"] or 0)
+                state.cache_turns = int(clean_bucket["cache_turns"] or 0)
+                state.first_message_injected = bool(clean_bucket["first_message_injected"])
+                state.unsummarized_turns = int(clean_bucket["unsummarized_turns"] or 0)
+                state.last_learned_id = int(clean_bucket["last_learned_id"] or 0)
+            self._mark_dirty()
+        await self._persist()
+
 if __name__ == "__main__":
     # tempfile 已在模块顶部导入（_atomic_write 使用），此处无需重复导入
     import shutil

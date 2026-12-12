@@ -70,6 +70,11 @@ _ALLOWED_CONFIG_KEYS: set = {
     ("cache", "stable_sampling"),
     ("cache", "sampling_window"),
     ("cache", "scrub_legacy_tail"),
+    # M10 存档与回放
+    ("snapshot", "max_per_scope"),
+    ("snapshot", "max_bytes_mb"),
+    ("snapshot", "total_quota_mb"),
+    ("snapshot", "auto_on_scene_end"),
     # permissions
     ("permissions", "admin_users"),
 }
@@ -278,6 +283,10 @@ _MUTATING_ROUTES: frozenset = frozenset({
     "narrative_scopes", "narrative_status", "narrative_timeline",
     "ledger_list", "ledger_detail", "ledger_create", "ledger_review",
     "scene_list", "scene_get", "scene_save", "scene_switch", "scene_end", "scene_clue",
+    # M10：可靠存读档、回放、双档对比与恢复操作重试（全部登记管理员闸）。
+    "snapshots_list", "snapshots_create", "snapshots_detail", "snapshots_replay",
+    "snapshots_diff", "snapshots_preview_load", "snapshots_load",
+    "snapshots_undo_load", "snapshots_delete", "operations_retry",
 })
 
 # 新增写入口默认要求管理身份；只有这些既有 POST 查询明确按只读处理。
@@ -575,6 +584,18 @@ class QuillRoutes:
         _r(f"/{PLUGIN_NAME}/scene/switch", self.scene_switch, ["POST"], "切换当前场景(管理员)")
         _r(f"/{PLUGIN_NAME}/scene/end", self.scene_end, ["POST"], "结束场景并生成回顾(管理员)")
         _r(f"/{PLUGIN_NAME}/scene/clue", self.scene_clue, ["POST"], "更新场景线索状态(管理员)")
+
+        # ── M10 可靠存读档、撤销读档与剧情回放 ──
+        _r(f"/{PLUGIN_NAME}/snapshots/list", self.snapshots_list, ["GET"], "存档列表与空间配额(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/create", self.snapshots_create, ["POST"], "创建手动存档(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/detail", self.snapshots_detail, ["GET"], "存档元信息与摘要(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/replay", self.snapshots_replay, ["GET"], "章节只读回放(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/diff", self.snapshots_diff, ["GET"], "双档对比 Diff(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/preview-load", self.snapshots_preview_load, ["POST"], "读档影响预览(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/load", self.snapshots_load, ["POST"], "执行确认后的读档(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/undo-load", self.snapshots_undo_load, ["POST"], "撤销最近一次读档(管理员)")
+        _r(f"/{PLUGIN_NAME}/snapshots/delete", self.snapshots_delete, ["POST"], "删除存档并释放配额(管理员)")
+        _r(f"/{PLUGIN_NAME}/operations/retry", self.operations_retry, ["POST"], "重试失败的持久恢复操作(管理员)")
 
         # ── Provider 列表 (配置面板下拉) ──
         _r(f"/{PLUGIN_NAME}/provider/list",    self.provider_list,  ["GET"],    "列出可用模型提供商")
@@ -2219,7 +2240,24 @@ class QuillRoutes:
             recap = await store.end_scene(
                 scope_id, persona_id, scene_id,
                 expected_revision=self._narrative_revision(data.get("expected_revision")))
-            return {"recap": recap}
+            res = {"recap": recap}
+            # M10：场景完结自动打里程碑档（尽力而为，配额满不阻断场景完结）。
+            if getattr(getattr(self.plugin, "props", None), "snapshot_auto_on_scene_end", False):
+                snap_svc = getattr(self.plugin, "snapshot_service", None)
+                if snap_svc is not None:
+                    try:
+                        sc_title = str((recap or {}).get("title") or scene_id)
+                        milestone = await snap_svc.create_snapshot(
+                            scope_id, persona_id,
+                            kind="scene_milestone",
+                            title=f"场景完结：{sc_title}"[:120],
+                            note=f"场景 {scene_id} 完结自动里程碑存档",
+                        )
+                        res["milestone_snapshot"] = milestone
+                    except Exception as snap_exc:
+                        logger.warning("[Quill Snapshot] 场景里程碑自动存档失败: %s", snap_exc)
+                        res["milestone_warning"] = str(snap_exc)
+            return res
 
         return await self._narrative_call(end)
 
@@ -2239,6 +2277,247 @@ class QuillRoutes:
             return {"scene": scene}
 
         return await self._narrative_call(update)
+
+    # ── M10 可靠存读档、撤销读档与剧情回放 ───────────────────
+
+    def _snapshot_svc(self):
+        svc = getattr(self.plugin, "snapshot_service", None)
+        if svc is None:
+            return None, error_response("存档服务暂不可用，请检查记忆库状态", status_code=503)
+        return svc, None
+
+    @_api_handler
+    async def snapshots_list(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        scope_id = (request.query.get("scope_id") or "").strip() or None
+        persona_id = request.query.get("persona_id")
+        persona_id = persona_id.strip() if isinstance(persona_id, str) and persona_id.strip() else None
+        try:
+            limit = int(request.query.get("limit", 100))
+            offset = int(request.query.get("offset", 0))
+            data = await svc.list_snapshots(scope_id, persona_id, limit=limit, offset=offset)
+            return json_response({"status": "ok", "data": data})
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] list 失败: %s", exc, exc_info=True)
+            return error_response(f"读取存档列表失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def snapshots_create(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        data = await _json_body()
+        scope_id = str(data.get("scope_id") or "").strip()
+        persona_id = str(data.get("persona_id") or "").strip()
+        if not scope_id:
+            return error_response("缺少 scope_id", status_code=400)
+        title = str(data.get("title") or "").strip()[:120]
+        note = str(data.get("note") or "").strip()[:500]
+        origin_umo = str(data.get("origin_umo") or "").strip() or None
+        try:
+            meta = await svc.create_snapshot(
+                scope_id, persona_id, origin_umo=origin_umo,
+                kind="manual", title=title, note=note,
+            )
+            return json_response({"status": "ok", "data": {"snapshot": meta}})
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] create 失败: %s", exc, exc_info=True)
+            return error_response(f"创建存档失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def snapshots_detail(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        snapshot_id = (request.query.get("snapshot_id") or "").strip()
+        if not snapshot_id:
+            return error_response("缺少 snapshot_id", status_code=400)
+        try:
+            meta = await svc.get_detail(snapshot_id)
+            return json_response({"status": "ok", "data": {"snapshot": meta}})
+        except ValueError as exc:
+            return error_response(str(exc), status_code=404 if "未找到" in str(exc) else 400)
+
+    @_api_handler
+    async def snapshots_replay(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        snapshot_id = (request.query.get("snapshot_id") or "").strip()
+        if not snapshot_id:
+            return error_response("缺少 snapshot_id", status_code=400)
+        try:
+            replay = await svc.get_replay(snapshot_id)
+            return json_response({"status": "ok", "data": replay})
+        except ValueError as exc:
+            return error_response(str(exc), status_code=404 if "未找到" in str(exc) else 400)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] replay 失败: %s", exc, exc_info=True)
+            return error_response(f"加载回放视图失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def snapshots_diff(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        from_id = (request.query.get("from") or "").strip()
+        to_id = (request.query.get("to") or "").strip()
+        if not from_id or not to_id:
+            return error_response("缺少对比参数 from 或 to", status_code=400)
+        try:
+            diff = await svc.get_diff(from_id, to_id)
+            return json_response({"status": "ok", "data": diff})
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] diff 失败: %s", exc, exc_info=True)
+            return error_response(f"对比存档失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def snapshots_preview_load(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        data = await _json_body()
+        snapshot_id = str(data.get("snapshot_id") or "").strip()
+        if not snapshot_id:
+            return error_response("缺少 snapshot_id", status_code=400)
+        scope_id = str(data.get("scope_id") or "").strip() or None
+        persona_id = data.get("persona_id")
+        persona_id = str(persona_id).strip() if persona_id is not None else None
+        origin_umo = str(data.get("origin_umo") or "").strip() or None
+        try:
+            preview = await svc.preview_load(
+                snapshot_id, scope_id=scope_id, persona_id=persona_id, origin_umo=origin_umo
+            )
+            return json_response({"status": "ok", "data": preview})
+        except ValueError as exc:
+            return error_response(str(exc), status_code=400)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] preview-load 失败: %s", exc, exc_info=True)
+            return error_response(f"生成读档预览失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def snapshots_load(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        data = await _json_body()
+        snapshot_id = str(data.get("snapshot_id") or "").strip()
+        if not snapshot_id:
+            return error_response("缺少 snapshot_id", status_code=400)
+        if data.get("confirm") is not True:
+            return error_response("执行读档必须传入 confirm=true（请先预览影响范围）", status_code=400)
+        scope_id = str(data.get("scope_id") or "").strip() or None
+        persona_id = data.get("persona_id")
+        persona_id = str(persona_id).strip() if persona_id is not None else None
+        origin_umo = str(data.get("origin_umo") or "").strip() or None
+        expected_rev = data.get("expected_revision")
+        if expected_rev is not None:
+            try:
+                expected_rev = int(expected_rev)
+            except (TypeError, ValueError):
+                return error_response("expected_revision 必须是整数", status_code=400)
+        try:
+            res = await svc.load_snapshot(
+                snapshot_id,
+                scope_id=scope_id,
+                persona_id=persona_id,
+                origin_umo=origin_umo,
+                expected_revision=expected_rev,
+            )
+            return json_response({"status": "ok", "data": res})
+        except ValueError as exc:
+            msg = str(exc)
+            code = 409 if ("正在执行读档" in msg or "已变更" in msg) else 400
+            return error_response(msg, status_code=code)
+        except TimeoutError as exc:
+            return error_response(str(exc), status_code=409)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] load 失败: %s", exc, exc_info=True)
+            return error_response(f"读档执行失败: {exc}", status_code=500)
+
+    @_api_handler
+    async def snapshots_undo_load(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        data = await _json_body()
+        scope_id = str(data.get("scope_id") or "").strip()
+        persona_id = str(data.get("persona_id") or "").strip()
+        if not scope_id:
+            return error_response("缺少 scope_id", status_code=400)
+        preview_only = bool(data.get("preview"))
+        if not preview_only and data.get("confirm") is not True:
+            return error_response("执行撤销读档必须传入 confirm=true（或先传 preview=true 预览）", status_code=400)
+        origin_umo = str(data.get("origin_umo") or "").strip() or None
+        expected_rev = data.get("expected_revision")
+        if expected_rev is not None:
+            try:
+                expected_rev = int(expected_rev)
+            except (TypeError, ValueError):
+                return error_response("expected_revision 必须是整数", status_code=400)
+        try:
+            res = await svc.undo_load(
+                scope_id, persona_id,
+                origin_umo=origin_umo, preview=preview_only, expected_revision=expected_rev,
+            )
+            return json_response({"status": "ok", "data": res})
+        except ValueError as exc:
+            msg = str(exc)
+            code = 409 if ("正在执行读档" in msg or "已变更" in msg) else 400
+            return error_response(msg, status_code=code)
+        except TimeoutError as exc:
+            return error_response(str(exc), status_code=409)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] undo-load 失败: %s", exc, exc_info=True)
+            return error_response(f"撤销读档失败: {exc}", status_code=500)
+
+    @_api_handler
+    async def snapshots_delete(self):
+        svc, err = self._snapshot_svc()
+        if err:
+            return err
+        data = await _json_body()
+        snapshot_id = str(data.get("snapshot_id") or "").strip()
+        if not snapshot_id:
+            return error_response("缺少 snapshot_id", status_code=400)
+        allow_protected = bool(data.get("confirm_protected"))
+        try:
+            res = await svc.store.delete_snapshot(
+                snapshot_id, allow_protected_undo=allow_protected
+            )
+            return json_response({"status": "ok", "data": res})
+        except ValueError as exc:
+            msg = str(exc)
+            code = 409 if ("引用" in msg or "显式确认" in msg) else 400
+            return error_response(msg, status_code=code)
+        except Exception as exc:
+            logger.error("[Quill Snapshot] delete 失败: %s", exc, exc_info=True)
+            return error_response(f"删除存档失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def operations_retry(self):
+        """M10：供面板「任务」页一键重试挂起/失败的持久恢复操作。"""
+        data = await _json_body()
+        op_id = str(data.get("operation_id") or "").strip()
+        if not op_id:
+            return error_response("缺少 operation_id", status_code=400)
+        from .interfaces.operations import retry_operation
+        try:
+            res = await retry_operation(self.plugin, op_id)
+            return json_response({"status": "ok", "data": res})
+        except ValueError as exc:
+            return error_response(str(exc), status_code=404 if "未找到" in str(exc) else 400)
+        except Exception as exc:
+            logger.error("[Quill Recovery] 手动重试操作 %s 失败: %s", op_id, exc, exc_info=True)
+            return error_response(f"重试恢复失败: {exc}", status_code=500)
 
     # ── Provider List ─────────────────────────────────────────
 

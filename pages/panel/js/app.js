@@ -1,6 +1,7 @@
-import { loadTasks, cancelTask, inspectScope } from "./pages/tasks.js";
+import { loadTasks, cancelTask, inspectScope, retryOperation } from "./pages/tasks.js";
 import { loadGroups, editGroup, previewGroup, saveGroup, archiveGroup, showGroupRecent, closeGroupRecent, linkGroupActors } from "./pages/groups.js";
-import { changeLedgerPage, endScene, loadNarrative, onNarrativeScopeChange, openFactEditor, openSceneEditor, refreshNarrative, reviewFact, saveNarrativeModal, setClueStatus, showFactDetail, showSceneDetail, switchScene } from "./pages/ledger.js";
+import { changeLedgerPage, endScene, loadNarrative, onNarrativeScopeChange, openFactEditor, openSceneEditor, refreshNarrative, reviewFact, saveNarrativeModal, setClueStatus, showFactDetail, showSceneDetail, switchNarrativeSubtab, switchScene } from "./pages/ledger.js";
+import { confirmSnapshotModal, deleteSnapshot, openSnapshotCreateModal, openSnapshotLoadWizard, openSnapshotReplay, openSnapshotUndoWizard, refreshSnapshots, runSnapshotDiff } from "./components/snapshots.js";
 import { loadUsage, usagePage, clearUsage, closeUsageTrend } from "./pages/usage.js";
 /* app.js — 由 index.html 拆分生成（可读性优先，逻辑与拆分前逐行一致） */
 import { S } from "./state.js";
@@ -49,6 +50,15 @@ const ACTIONS = {
   "narrative-fact-detail": el => showFactDetail(el),
   "narrative-fact-review": el => reviewFact(el),
   "narrative-ledger-page": el => changeLedgerPage(el),
+  "narrative-subtab": el => switchNarrativeSubtab(el),
+  "snapshot-create": () => openSnapshotCreateModal(),
+  "snapshot-refresh": el => refreshSnapshots(el),
+  "snapshot-replay": el => openSnapshotReplay(el),
+  "snapshot-diff": el => runSnapshotDiff(el),
+  "snapshot-load-preview": el => openSnapshotLoadWizard(el),
+  "snapshot-undo-preview": () => openSnapshotUndoWizard(),
+  "snapshot-delete": el => deleteSnapshot(el),
+  "operation-retry": el => retryOperation(el.dataset.id),
   "tasks-refresh": () => loadTasks(true),
   "groups-refresh": () => loadGroups(),
   "group-new": () => editGroup(),
@@ -245,6 +255,7 @@ async function saveModal() {
   const st = S._modalState;
   if (st && st.type === "group") return saveGroup();
   if (st && String(st.type || "").startsWith("narrative-")) return saveNarrativeModal();
+  if (st && String(st.type || "").startsWith("snapshot-")) return confirmSnapshotModal(() => refreshNarrative());
   if (st && st.type === "persona") return savePersona();
   if (st && st.type === "wb-entry") return saveWBEntry();
   if (st && st.type === "wb-create") return saveWBCreate();

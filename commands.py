@@ -805,6 +805,10 @@ async def quill_help(event: AstrMessageEvent):
         "  /quill compact     压缩旧历史，保留原文检查点（额外模型调用）",
         "  /quill debug       注入构成、匹配详情、会话状态、降级链命中分布  🔒",
         "  /quill reset       重开本角色卡剧情（清对话+日志，保留长期记忆）  🔒",
+        "  /quill save [名]   为当前角色创建完整存档点  🔒",
+        "  /quill saves       查看当前角色存档列表与空间占用",
+        "  /quill load <号>   预览或确认读档（加 confirm 执行，自动留撤销备份）  🔒",
+        "  /quill undo-load   预览或确认撤销最近一次读档（加 confirm 执行）  🔒",
         # L2 修复：这两条写操作与其余条目一样过 _check_group_permission
         # （/quill statusbar 在下方 statusbar_dispatch、/stream 在 stream_dispatch），
         # 帮助文本原先漏了 🔒，与同列表其它写操作标法不一致——群聊里非管理员
@@ -2041,3 +2045,188 @@ async def quill_compact(plugin, event):
         logger.warning('[Quill Context] 手动压缩失败（%s）', type(exc).__name__)
         text = '压缩失败，原历史保留；请检查压缩模型与存储状态。'
     event.set_result(event.plain_result(text))
+
+
+# ── M10 可靠存读档与撤销读档聊天指令 ────────────────────────────────
+
+
+async def _resolve_snapshot_context(plugin, event):
+    """解析当前聊天会话的逻辑 scope_id、origin_umo 与 persona_id。"""
+    origin_umo = _get_target_id(event)
+    scope_id = plugin.state_manager.role_scope(origin_umo)
+    persona_id = await plugin.state_manager.get_persona_id(origin_umo)
+    return scope_id, origin_umo, persona_id or ""
+
+
+async def quill_save(plugin, event: AstrMessageEvent, title: str = ""):
+    """/quill save [名称] — 为当前逻辑会话与角色创建完整存档点。"""
+    perm = _check_group_permission(plugin, event)
+    if perm:
+        event.set_result(MessageEventResult().message(perm))
+        return
+    svc = getattr(plugin, "snapshot_service", None)
+    if svc is None:
+        event.set_result(MessageEventResult().message("存档服务暂不可用，请检查记忆库状态。"))
+        return
+    scope_id, origin_umo, persona_id = await _resolve_snapshot_context(plugin, event)
+    try:
+        meta = await svc.create_snapshot(
+            scope_id, persona_id, origin_umo=origin_umo,
+            kind="manual", title=(title or "").strip(),
+        )
+        s = meta.get("summary") or {}
+        size_kb = (meta.get("compressed_bytes") or 0) / 1024.0
+        lines = [
+            f"已创建存档：{meta.get('title') or meta['snapshot_id']}",
+            f"  · 存档 ID：{meta['snapshot_id']}",
+            f"  · 内容概览：记忆 {s.get('memories', 0)} 条（核心 {s.get('core_memories', 0)}）"
+            f" · 账本 {s.get('ledger_events', 0)} 条 · 场景 {s.get('scenes', 0)} 个 · 对话 {s.get('host_messages', 0)} 条",
+            f"  · 压缩体积：{size_kb:.1f} KB（SHA-256 校验已通过）",
+            "可用 /quill saves 查看列表，或 /quill load <编号|ID> 预览读档。",
+        ]
+        event.set_result(MessageEventResult().message("\n".join(lines)))
+    except Exception as exc:
+        event.set_result(MessageEventResult().message(error_text("创建存档失败", exc)))
+
+
+async def quill_saves(plugin, event: AstrMessageEvent):
+    """/quill saves — 列出当前角色存档点与配额使用情况。"""
+    svc = getattr(plugin, "snapshot_service", None)
+    if svc is None:
+        event.set_result(MessageEventResult().message("存档服务暂不可用，请检查记忆库状态。"))
+        return
+    scope_id, _, persona_id = await _resolve_snapshot_context(plugin, event)
+    try:
+        data = await svc.list_snapshots(scope_id, persona_id, limit=30)
+        items = data.get("items") or []
+        quota = data.get("quota") or {}
+        if not items:
+            event.set_result(MessageEventResult().message(
+                "当前角色暂无存档。发送 /quill save [名称] 创建第一个存档点。"
+            ))
+            return
+        kind_map = {"manual": "手动", "auto_pre_load": "自动撤销", "scene_milestone": "场景里程碑"}
+        lines = [
+            f"当前角色存档列表（手动/里程碑 {quota.get('scope_manual_count', 0)}/{quota.get('max_per_scope', 20)}，"
+            f"总配额 {(quota.get('total_compressed_bytes', 0) / 1024 / 1024):.2f}/{quota.get('total_quota_mb', 100)} MB）："
+        ]
+        for idx, it in enumerate(items, 1):
+            s = it.get("summary") or {}
+            klabel = kind_map.get(it.get("kind"), it.get("kind"))
+            lines.append(
+                f"{idx}. [{klabel}] {it.get('title') or it['snapshot_id']} ({it['snapshot_id']})\n"
+                f"   时间：{it.get('created_at', '')} | 记忆 {s.get('memories', 0)} · 账本 {s.get('ledger_events', 0)} · 场景 {s.get('scenes', 0)}"
+            )
+        lines.append("\n预览读档：/quill load <编号|ID>；确认执行：/quill load <编号|ID> confirm")
+        if data.get("undo_available"):
+            lines.append("可撤销上次读档：/quill undo-load confirm")
+        event.set_result(MessageEventResult().message("\n".join(lines)))
+    except Exception as exc:
+        event.set_result(MessageEventResult().message(error_text("读取存档列表失败", exc)))
+
+
+async def quill_load(plugin, event: AstrMessageEvent, args: str = ""):
+    """/quill load <编号|ID> [confirm] — 预览或确认执行 6 步读档。"""
+    perm = _check_group_permission(plugin, event)
+    if perm:
+        event.set_result(MessageEventResult().message(perm))
+        return
+    svc = getattr(plugin, "snapshot_service", None)
+    if svc is None:
+        event.set_result(MessageEventResult().message("存档服务暂不可用，请检查记忆库状态。"))
+        return
+    parts = (args or "").strip().split()
+    if not parts:
+        event.set_result(MessageEventResult().message(
+            "用法：/quill load <编号|ID> [confirm]\n先用 /quill saves 查看编号。"
+        ))
+        return
+    ref = parts[0].strip()
+    confirmed = len(parts) >= 2 and parts[1].strip().lower() == "confirm"
+    scope_id, origin_umo, persona_id = await _resolve_snapshot_context(plugin, event)
+    try:
+        snapshot_id = ref
+        if ref.isdigit():
+            idx = int(ref)
+            listing = await svc.list_snapshots(scope_id, persona_id, limit=50)
+            items = listing.get("items") or []
+            if idx < 1 or idx > len(items):
+                event.set_result(MessageEventResult().message(f"存档编号 {idx} 超出范围（共 {len(items)} 条）。"))
+                return
+            snapshot_id = items[idx - 1]["snapshot_id"]
+
+        if not confirmed:
+            prev = await svc.preview_load(
+                snapshot_id, scope_id=scope_id, persona_id=persona_id, origin_umo=origin_umo
+            )
+            delta = (prev.get("diff") or {}).get("counts_delta") or {}
+            snap = prev.get("snapshot") or {}
+            lines = [
+                f"【读档预览】目标：{snap.get('title') or snapshot_id} ({snapshot_id})",
+                f"  · 受影响入口数：{len(prev.get('affected_origins') or [])}",
+                f"  · 变更概览：记忆 {delta.get('memories', 0):+d}（核心 {delta.get('core_memories', 0):+d}）"
+                f" · 账本 {delta.get('ledger_events', 0):+d} · 场景 {delta.get('scenes', 0):+d} · 对话 {delta.get('host_messages', 0):+d}",
+                "  · 读档前会自动备份当前状态，支持 /quill undo-load 完整撤销。",
+                "  · 注意：已发出的聊天消息不会撤回或重发，模型用量账单保持独立不回滚。",
+            ]
+            for w in prev.get("warnings") or []:
+                lines.append(f"  · 提示：{w}")
+            lines.append(f"\n确认执行请发送：/quill load {ref} confirm")
+            event.set_result(MessageEventResult().message("\n".join(lines)))
+            return
+
+        if _shared_operation_notice(plugin, event, origin_umo, f"/quill load {ref}", "confirm"):
+            return
+        res = await svc.load_snapshot(
+            snapshot_id, scope_id=scope_id, persona_id=persona_id, origin_umo=origin_umo
+        )
+        rc = res.get("restored_counts") or {}
+        lines = [
+            f"读档完成：{snapshot_id}",
+            f"  · 已还原：记忆 {rc.get('memories', 0)} 条 · 日志 {rc.get('chat_logs', 0)} 条"
+            f" · 账本 {rc.get('ledger_events', 0)} 条 · 场景 {rc.get('scenes', 0)} 个",
+            f"  · 撤销备份：{res.get('undo_snapshot_id') or '无'}（可发送 /quill undo-load confirm 撤销本次读档）",
+            "  · 未重发任何历史消息，其他会话与用量账单未受影响。",
+        ]
+        event.set_result(MessageEventResult().message("\n".join(lines)))
+    except Exception as exc:
+        event.set_result(MessageEventResult().message(error_text("读档失败", exc)))
+
+
+async def quill_undo_load(plugin, event: AstrMessageEvent, args: str = ""):
+    """/quill undo-load [confirm] — 预览或确认撤销最近一次读档。"""
+    perm = _check_group_permission(plugin, event)
+    if perm:
+        event.set_result(MessageEventResult().message(perm))
+        return
+    svc = getattr(plugin, "snapshot_service", None)
+    if svc is None:
+        event.set_result(MessageEventResult().message("存档服务暂不可用，请检查记忆库状态。"))
+        return
+    confirmed = (args or "").strip().lower() == "confirm"
+    scope_id, origin_umo, persona_id = await _resolve_snapshot_context(plugin, event)
+    try:
+        if not confirmed:
+            prev = await svc.undo_load(
+                scope_id, persona_id, origin_umo=origin_umo, preview=True
+            )
+            delta = (prev.get("diff") or {}).get("counts_delta") or {}
+            snap = prev.get("snapshot") or {}
+            lines = [
+                f"【撤销读档预览】将恢复至读档前备份：{snap.get('snapshot_id')}",
+                f"  · 变更概览：记忆 {delta.get('memories', 0):+d}（核心 {delta.get('core_memories', 0):+d}）"
+                f" · 账本 {delta.get('ledger_events', 0):+d} · 场景 {delta.get('scenes', 0):+d} · 对话 {delta.get('host_messages', 0):+d}",
+                "\n确认撤销请发送：/quill undo-load confirm",
+            ]
+            event.set_result(MessageEventResult().message("\n".join(lines)))
+            return
+        res = await svc.undo_load(
+            scope_id, persona_id, origin_umo=origin_umo, preview=False
+        )
+        rc = res.get("restored_counts") or {}
+        event.set_result(MessageEventResult().message(
+            f"已撤销上次读档并恢复读档前全部状态（记忆 {rc.get('memories', 0)} 条 · "
+            f"账本 {rc.get('ledger_events', 0)} 条 · 场景 {rc.get('scenes', 0)} 个）。"
+        ))
+    except Exception as exc:
+        event.set_result(MessageEventResult().message(error_text("撤销读档失败", exc)))

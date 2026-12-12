@@ -26,13 +26,14 @@ else:  # 保留 kb.py 原有的顶层脚本加载方式。
     from quill.core.errors import StorageError
 
 
-SCHEMA_TARGETS = {"memory":5,"writing":1,"documents":1}
+SCHEMA_TARGETS = {"memory":6,"writing":1,"documents":1}
 # 这是迁移审计元数据；实际幂等 DDL 由各 store 在一个事务内执行，提交前统一验结构。
 MIGRATIONS = {kind:{0:{"to":1,"name":"legacy_to_baseline_v1"}} for kind in SCHEMA_TARGETS}
 MIGRATIONS["memory"][1] = {"to":2,"name":"shared_scopes_and_transcript"}
 MIGRATIONS["memory"][2] = {"to":3,"name":"worldbook_rule_effects"}
 MIGRATIONS["memory"][3] = {"to":4,"name":"layered_memory_and_knowledge_pages"}
 MIGRATIONS["memory"][4] = {"to":5,"name":"narrative_ledger_and_scenes"}
+MIGRATIONS["memory"][5] = {"to":6,"name":"save_snapshots_and_fts_trigger_fix"}
 REQUIRED_TABLES = {
     "memory": {"memories": {"id", "session_id", "summary", "vector", "dim"},
                "chat_logs": {"id", "session_id", "role", "content"}},
@@ -73,6 +74,12 @@ REQUIRED_TABLES['memory'].update({
                          'last_extracted_turn_id','revision','updated_at'},
     'ledger_turn_runs':{'turn_id','scope_id','persona_id','scope_revision','status',
                         'reasons_json','error_class','created_at','updated_at'},
+    # M10：作用域级可靠存读档索引表（实际载荷 .json.gz 独立落盘并配 SHA-256 校验）。
+    'save_snapshots':{'snapshot_id','schema_version','kind','title','note','scope_id',
+                      'scope_revision','persona_id','session_id','member_origins_json',
+                      'summary_json','usage_ref_json','checkpoint_ids_json',
+                      'payload_sha256','raw_bytes','compressed_bytes','undo_of_op_id',
+                      'created_at'},
 })
 
 # P3-1：prepare_database 要允许 v3 旧库（memories 尚无 v4 列）进入迁移，

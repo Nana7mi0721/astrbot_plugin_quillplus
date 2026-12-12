@@ -282,6 +282,17 @@ class QuillConfig:
         self.narrative_max_scene_prompt_chars: int = min(
             20000, max(200, _safe_int(narrative.get("max_scene_prompt_chars", 2400), 2400)))
 
+        # ── M10 可靠存读档与剧情回放 ──
+        snapshot = _get_nested(self._raw, "snapshot", {}) or {}
+        self.snapshot_max_per_scope: int = min(
+            200, max(1, _safe_int(snapshot.get("max_per_scope", 20), 20)))
+        self.snapshot_max_bytes_mb: int = min(
+            50, max(1, _safe_int(snapshot.get("max_bytes_mb", 5), 5)))
+        self.snapshot_total_quota_mb: int = min(
+            2048, max(10, _safe_int(snapshot.get("total_quota_mb", 100), 100)))
+        self.snapshot_auto_on_scene_end: bool = _safe_bool(
+            snapshot.get("auto_on_scene_end"), False)
+
         # ── debug ──
         dbg = _get_nested(self._raw, "debug", {}) or {}
         self.debug_enabled: bool = _safe_bool(dbg.get("enabled"))

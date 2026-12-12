@@ -363,6 +363,10 @@ pip install "faiss-cpu>=1.8.0" "numpy>=1.24.0" "aiosqlite>=0.19.0"
 | `/quill debug` | 管理员 | 输出当前轮次诊断报告与 Trace 锚点 | `/quill debug` |
 | `/quill reset` | 管理员 | 重开当前剧情（清空对话上下文，**保留长期记忆**） | `/quill reset` |
 | `/quill compact` | 管理员 | 手动触发当前会话历史压缩并生成检查点 | `/quill compact` |
+| `/quill save [名称]` | 管理员 | 为当前角色创建作用域级完整存档点（SHA-256 校验） | `/quill save 节点一` |
+| `/quill saves` | 全员 | 查看当前角色存档列表与空间配额占用 | `/quill saves` |
+| `/quill load <编号\|ID> [confirm]` | 管理员 | 预览或确认读档（自动拍取读档前撤销备份，不重发历史消息） | `/quill load 1 confirm` |
+| `/quill undo-load [confirm]` | 管理员 | 预览或确认撤销最近一次读档，复活读档前全部记忆与剧情 | `/quill undo-load confirm` |
 | `/quill statusbar on\|off\|auto` | 管理员 | 临时覆盖当前会话的状态栏开关 | `/quill statusbar off` |
 | `/quill test wr <文字>` | 管理员 | 模拟测试写作素材库关键词匹配 | `/quill test wr 窗外暴雨倾盆` |
 | `/quill test wb <文字>` | 管理员 | 模拟测试世界书条目命中 | `/quill test wb 黄金树王城` |
@@ -403,6 +407,7 @@ pip install "faiss-cpu>=1.8.0" "numpy>=1.24.0" "aiosqlite>=0.19.0"
 | **压缩与缓存 (compression/cache)** | `compression.enabled`| `false`| 上下文自动压缩开关 |
 | | `compression.max_tokens`| `32000` | 触发压缩的文本估算 Token 上限 |
 | | `cache.enabled` | `false`| 稳定提示词缓存布局开关（提升提供商缓存命中率） |
+| | `cache.scrub_legacy_tail` | `false` | 稳定布局下清理历史用户消息末尾的旧羽笔状态栏尾段（保留用户正文、日志与检查点） |
 | **剧情工作台 (narrative)** | `ledger_enabled` | `false` | 启用已确认账本注入（关闭后保留数据与面板离线管理） |
 | | `scene_enabled` | `false` | 启用当前场景计划注入（目标与未解线索明确标为计划） |
 | | `extract_enabled` | `false` | 启用单发候选抽取（额外模型调用，结果一律进入人工审核） |
@@ -410,6 +415,9 @@ pip install "faiss-cpu>=1.8.0" "numpy>=1.24.0" "aiosqlite>=0.19.0"
 | | `signal_words` | 预设 8 词 | 剧情信号词（`离开\|抵达\|获得\|失去\|受伤\|约定\|完成\|揭露`），触发候选抽取 |
 | | `idle_turns` / `numeric_delta_threshold` | `8` / `5` | 连续未抽取兜底轮数与状态栏数值变化触发阈值 |
 | | `max_injected_events` / `max_scene_prompt_chars` | `12` / `2400` | 每轮确认事实注入上限与账本/场景字符预算 |
+| **存档与回放 (snapshot)** | `max_per_scope` / `max_bytes_mb` | `20` / `5` | 单会话手动/里程碑存档上限与单档压缩体积上限（MB），超限明确拒绝 |
+| | `total_quota_mb` | `100` | 全实例存档总配额上限（MB，范围 10–2048） |
+| | `auto_on_scene_end` | `false` | 场景完结时自动打一份里程碑存档（`scene_milestone`） |
 | **诊断追踪 (trace)** | `enabled` | `true` | 注入诊断追踪开关（纯内存 ring-buffer，重启即清） |
 
 ---
@@ -500,8 +508,8 @@ quill_rag/              ──> 数据与检索层 (FAISS 向量库、SQLite 记
 - ✅ **v5.3.2**：双向兼容 AstrBot 原生资产（内置知识库检索 + 原生人格只读导入）；子知识库分组元数据支持。
 - ✅ **v5.3.0**：核心三层运行时解耦重构（`main.py` 桩化，下沉 `interfaces/` 与 `quill/` 服务层）；端到端真机验证闭环。
 
-> 📜 查阅完整的版本迭代记录与用户更新历史，请访问 [CHANGELOG.md](./CHANGELOG.md)。  
-> 🛠️ 查阅开发者修复编号与技术根因备忘，请访问 [docs/CHANGELOG_DETAIL.md](./docs/CHANGELOG_DETAIL.md)。
+> 📜 查阅完整的版本迭代记录与用户更新历史，请访问 [CHANGELOG.md](./CHANGELOG.md)。
+> 🛠️ 开发者提交记录与技术变更细节请参阅仓库 Git 提交历史。
 
 ---
 

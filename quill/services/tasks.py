@@ -141,3 +141,56 @@ class TaskRegistry:
     def list(self):
         self._prune()
         return [r.to_dict() for r in sorted(self.records.values(), key=lambda r: r.created_at, reverse=True)]
+
+    def tasks_for_scope(self, scope_id: str) -> list[TaskRecord]:
+        """M10：查询属于指定 scope_id 的全部活动任务（精确匹配或 scope_id:: 前缀）。"""
+        self._prune()
+        sid = str(scope_id or "").strip()
+        if not sid:
+            return []
+        prefix = sid + "::"
+        matched: list[TaskRecord] = []
+        for task_id in list(self.active.values()):
+            rec = self.records.get(task_id)
+            if rec is None or rec.finished_at is not None:
+                continue
+            key = str(rec.key or "")
+            if key == sid or key.startswith(prefix) or f":{sid}:" in key or key.endswith(f":{sid}"):
+                matched.append(rec)
+        return matched
+
+    async def cancel_and_await_scope(
+        self, scope_id: str, *, timeout: float = 15.0
+    ) -> dict:
+        """M10：取消并真正 await 指定 scope_id 的全部在途任务退出。
+
+        超时未退出时抛出 TimeoutError，阻止读档带着在途写入强行覆盖 DB。
+        """
+        targets = self.tasks_for_scope(scope_id)
+        if not targets:
+            return {"cancelled": 0, "drained": 0}
+        pending_tasks: list[asyncio.Task] = []
+        for rec in targets:
+            rec.cancel_event.set()
+            if rec.finished_at is None:
+                rec.status = "cancelling"
+                rec.message = "因读档取消，等待安全退出"
+            if rec.task is not None and not rec.task.done():
+                rec.task.cancel()
+                pending_tasks.append(rec.task)
+        if not pending_tasks:
+            return {"cancelled": len(targets), "drained": len(targets)}
+        done, still_pending = await asyncio.wait(pending_tasks, timeout=max(0.1, float(timeout)))
+        if still_pending:
+            raise TimeoutError(
+                f"作用域 {scope_id} 仍有 {len(still_pending)} 个后台任务未在 {timeout}s 内退出，已中止读档"
+            )
+        # 消费已结束任务的异常，防止 asyncio 报未取回异常警告
+        for t in done:
+            try:
+                t.exception()
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+        return {"cancelled": len(targets), "drained": len(done)}

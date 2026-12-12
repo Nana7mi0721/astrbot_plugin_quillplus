@@ -159,6 +159,23 @@ class QuillConfigProperties:
     def cache_scrub_legacy_tail(self) -> bool:
         return self._plugin.config.cache_scrub_legacy_tail
 
+    # ── M10 存读档与回放 ──────────────────────────────────────────
+    @property
+    def snapshot_max_per_scope(self) -> int:
+        return self._plugin.config.snapshot_max_per_scope
+
+    @property
+    def snapshot_max_bytes_mb(self) -> int:
+        return self._plugin.config.snapshot_max_bytes_mb
+
+    @property
+    def snapshot_total_quota_mb(self) -> int:
+        return self._plugin.config.snapshot_total_quota_mb
+
+    @property
+    def snapshot_auto_on_scene_end(self) -> bool:
+        return self._plugin.config.snapshot_auto_on_scene_end
+
     # ── M8 剧情工作台 ────────────────────────────────────────────
     @property
     def narrative_ledger_enabled(self) -> bool:

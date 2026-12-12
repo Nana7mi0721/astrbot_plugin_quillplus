@@ -532,5 +532,35 @@
         "hint": "从 AstrBot 供应商配置读取；留空使用当前主回复模型。"
       }
     }
+  },
+  "snapshot": {
+    "type": "object",
+    "description": "剧情存档与回放",
+    "items": {
+      "max_per_scope": {
+        "type": "int",
+        "description": "单会话手动存档上限",
+        "default": 20,
+        "hint": "范围 1–200；单个逻辑会话最多保留的手动与里程碑存档数（另自动保留最近 3 份读档前撤销备份）。"
+      },
+      "max_bytes_mb": {
+        "type": "int",
+        "description": "单份存档压缩体积上限（MB）",
+        "default": 5,
+        "hint": "范围 1–50；超出时明确拒绝存档，不生成残缺快照。"
+      },
+      "total_quota_mb": {
+        "type": "int",
+        "description": "全实例存档总配额（MB）",
+        "default": 100,
+        "hint": "范围 10–2048；超出时明确拒绝存档并提示清理旧档。"
+      },
+      "auto_on_scene_end": {
+        "type": "bool",
+        "description": "场景完结时自动打里程碑档",
+        "default": false,
+        "hint": "开启后，在剧情工作台完结场景时自动创建一份 scene_milestone 存档。"
+      }
+    }
   }
 }

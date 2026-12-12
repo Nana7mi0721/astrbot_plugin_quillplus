@@ -110,6 +110,10 @@ const CFG_FIELDS = [
   ["narrative", "signal_words", "#c-narrative-signals", "str"],
   ["narrative", "max_injected_events", "#c-narrative-max-events", "int"],
   ["narrative", "max_scene_prompt_chars", "#c-narrative-prompt-chars", "int"],
+  ["snapshot", "max_per_scope", "#c-snapshot-max-per-scope", "int"],
+  ["snapshot", "max_bytes_mb", "#c-snapshot-max-bytes-mb", "int"],
+  ["snapshot", "total_quota_mb", "#c-snapshot-total-quota-mb", "int"],
+  ["snapshot", "auto_on_scene_end", "#c-snapshot-auto-on-scene-end", "bool"],
 ];
 
 /** 各字段在渲染时使用的默认值（后端缺键时的兜底）。 */
@@ -174,6 +178,8 @@ const CFG_DEFAULTS = {
   "narrative.numeric_delta_threshold": 5,
   "narrative.signal_words": "离开|抵达|获得|失去|受伤|约定|完成|揭露",
   "narrative.max_injected_events": 12, "narrative.max_scene_prompt_chars": 2400,
+  "snapshot.max_per_scope": 20, "snapshot.max_bytes_mb": 5,
+  "snapshot.total_quota_mb": 100, "snapshot.auto_on_scene_end": false,
 };
 
 function cfgGet(group, key, fallback) {
