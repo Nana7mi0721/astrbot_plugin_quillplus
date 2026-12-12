@@ -69,6 +69,7 @@ _ALLOWED_CONFIG_KEYS: set = {
     ("cache", "dynamic_to_user_tail"),
     ("cache", "stable_sampling"),
     ("cache", "sampling_window"),
+    ("cache", "scrub_legacy_tail"),
     # permissions
     ("permissions", "admin_users"),
 }

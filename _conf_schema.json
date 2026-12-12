@@ -500,6 +500,12 @@
         "description": "素材采样窗口（轮）",
         "default": 3,
         "hint": "每多少轮重新抽取一次素材。数值越大，缓存前缀越稳定但素材多样性越低；按会话与角色固定种子。"
+      },
+      "scrub_legacy_tail": {
+        "type": "bool",
+        "description": "清理历史旧状态栏尾段",
+        "default": false,
+        "hint": "在启用稳定提示词布局后，自动剥离历史用户消息末尾由旧布局残留的羽笔 [System] 状态栏指令，不触碰用户正文、WebChat 展示存档、原始 chat_logs 与压缩检查点。"
       }
     }
   },

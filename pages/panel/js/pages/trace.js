@@ -256,7 +256,28 @@ function _orderAndTokens(t) {
       parts.push(`<div class="trace-meta-row"><span class="fs-12 t3 nowrap">分段变化</span><div class="row-wrap">${segPills}</div></div>`);
     }
     if (cache.note) parts.push(`<div class="fs-12 t3">${esc(cache.note)}</div>`);
-    if (cache.legacy_scrub) parts.push('<div class="fs-12 t3">历史提醒暂保留（未自动清理）。</div>');
+    if (cache.legacy_scrub) {
+      const ls = cache.legacy_scrub;
+      if (typeof ls === "object") {
+        const st = ls.status || "disabled";
+        if (st === "active_outbound_only" || st === "active_model_context") {
+          const n = Number(ls.scrubbed_messages) || 0;
+          const ch = Number(ls.scrubbed_chars) || 0;
+          const modeLabel = st === "active_outbound_only"
+            ? "仅出站视图生效（原始会话流保留）"
+            : "已清理旧布局尾段（展示记录/日志/检查点保留）";
+          parts.push(`<div class="fs-12 t3">旧尾段清理：${esc(modeLabel)} · 本轮命中 ${n} 条（${ch} 字）。</div>`);
+        } else if (st === "skipped_host_unverified") {
+          parts.push('<div class="fs-12 t3">旧尾段清理：宿主历史边界未通过校验，已跳过。</div>');
+        } else if (st === "error") {
+          parts.push(`<div class="fs-12 t3">旧尾段清理异常已跳过（${esc(ls.error_class || "Error")}）。</div>`);
+        } else {
+          parts.push('<div class="fs-12 t3">旧尾段清理：未开启（保留历史提醒原文）。</div>');
+        }
+      } else {
+        parts.push('<div class="fs-12 t3">历史提醒暂保留（未自动清理）。</div>');
+      }
+    }
   }
   const tk = t.token_estimate || {};
   if (tk.est_tokens !== undefined) {

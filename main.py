@@ -2754,6 +2754,12 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                     event.set_extra('_quill_compaction', result)
                 except Exception as exc:
                     logger.warning('[Quill Context] 压缩失败（%s），保留当前历史', type(exc).__name__)
+                # M2.5：旧 tail 清理必须在 ContextCompactor.apply() 之后执行，
+                # 绝不干扰检查点前缀校验，也不修改原始日志与不可变检查点。
+                try:
+                    _quill_hooks.apply_legacy_tail_scrub(self, event, req)
+                except Exception as exc:
+                    logger.warning('[Quill Cache] 旧尾段清理调用失败（%s），保留原历史', type(exc).__name__)
             if event.get_extra('_quill_shared_context'):
                 # 包括开场白在内的共享旧消息一律不回灌到物理原生历史。
                 for message in req.contexts:

@@ -155,6 +155,10 @@ class QuillConfigProperties:
     def cache_sampling_window(self) -> int:
         return self._plugin.config.cache_sampling_window
 
+    @property
+    def cache_scrub_legacy_tail(self) -> bool:
+        return self._plugin.config.cache_scrub_legacy_tail
+
     # ── M8 剧情工作台 ────────────────────────────────────────────
     @property
     def narrative_ledger_enabled(self) -> bool:

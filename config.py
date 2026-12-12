@@ -252,6 +252,7 @@ class QuillConfig:
         self.cache_dynamic_to_user_tail: bool = _safe_bool(cache.get("dynamic_to_user_tail"), False)
         self.cache_stable_sampling: bool = _safe_bool(cache.get("stable_sampling"), False)
         self.cache_sampling_window: int = min(100, max(1, _safe_int(cache.get("sampling_window", 3), 3)))
+        self.cache_scrub_legacy_tail: bool = _safe_bool(cache.get("scrub_legacy_tail"), False)
 
         # ── M8 剧情账本与场景工作台：管理数据始终保留，开关只控制注入/抽取 ──
         narrative = _get_nested(self._raw, "narrative", {}) or {}

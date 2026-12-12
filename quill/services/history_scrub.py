@@ -94,13 +94,65 @@ love_fields, 模块级正则常量) 决定。记忆化的正确性因此归约�
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import OrderedDict
 
 from .statusbar.strip import _STRIP_PATTERNS
 from .message_content import text_content, map_text_content
 
-# 世代指纹的固定成分：报告行格式 / 剥离正则集在代码层面变化时 +1。
-SCHEMA_GEN = 3
+# 世代指纹的固定成分：报告行格式 / 剥离正则集 / 旧 tail 模板在代码层面变化时 +1。
+SCHEMA_GEN = 4
+
+# M2.5：旧布局（cache_enabled=False）写入 req.prompt 末尾的羽笔状态栏指令签名。
+# 严格白名单：只剥离位于历史 user 消息末尾、且可证明来自 QuillPlus 模板的段落，
+# 绝不误伤用户正文里的普通 "[System]" 文本。
+_LEGACY_TAIL_MARKER = "\n\n[System] "
+_LEGACY_TAIL_DISABLED_RE = re.compile(
+    r"\n\n\[System\] 禁止输出任何格式的状态栏、\[LOVE_DATA\]、\[STATUS\][^\n]*请仅输出纯剧情正文。\s*$"
+)
+_LEGACY_TAIL_ENABLED_HEAD = (
+    "本轮回复末尾必须严格按以下格式追加状态栏和剧情选项"
+)
+_LEGACY_TAIL_ENABLED_TAIL_ANCHORS = (
+    "必须使用上述 [LOVE_DATA] 和【剧情走向】/【请选择】标记。",
+    "【剧情走向】",
+    "【请选择】",
+)
+
+
+def strip_legacy_quill_tail(text: str, *, love_fields: list[str] | None = None) -> str:
+    """精确剥离历史 user 消息末尾由 QuillPlus 旧布局追加的 [System] tail。
+
+    只匹配位于文本末尾的两种羽笔模板：
+    1. 关闭态禁止模板（astrbot_hooks.py 固定文案）；
+    2. 开启态提醒模板（PromptBuilder.build_status_reminder 契约段）。
+
+    不触碰正文中间的文本，也不匹配用户自行输入的普通 "[System]" 内容。
+    """
+    if not isinstance(text, str) or _LEGACY_TAIL_MARKER not in text:
+        return text
+    cur = text
+    fields = [str(f).strip() for f in (love_fields or []) if str(f).strip()]
+    # 最多剥离末尾连续重复追加的羽笔 tail（防御历史重复拼接），每次必须命中严格签名。
+    while True:
+        m = _LEGACY_TAIL_DISABLED_RE.search(cur)
+        if m:
+            cur = cur[: m.start()]
+            continue
+        idx = cur.rfind(_LEGACY_TAIL_MARKER)
+        if idx < 0:
+            break
+        tail_body = cur[idx + len(_LEGACY_TAIL_MARKER):]
+        stripped_body = tail_body.rstrip()
+        if stripped_body.startswith(_LEGACY_TAIL_ENABLED_HEAD):
+            has_contract = "[LOVE_DATA]" in stripped_body
+            has_anchor = any(a in stripped_body for a in _LEGACY_TAIL_ENABLED_TAIL_ANCHORS)
+            has_field = (not fields) or any(f in stripped_body for f in fields)
+            if has_contract and (has_anchor or has_field):
+                cur = cur[:idx]
+                continue
+        break
+    return cur
 
 # 内存护栏：会话游标数上限（LRU 超限淘汰最旧）。
 MAX_SESSIONS = 256
@@ -127,9 +179,9 @@ class _PassCursor:
 
 
 class SessionScrubCursor:
-    """单个会话（target_id）的游标：H3 两遍清洗各一份通道游标。"""
+    """单个会话（target_id）的游标：H3 三条历史清洗通道各自独立。"""
 
-    __slots__ = ("scrub", "strip")
+    __slots__ = ("scrub", "strip", "legacy_tail")
 
     def __init__(self) -> None:
         # 步 2：注入报告行抹除（上下文恢复之前，作用于框架给的 contexts）。
@@ -137,6 +189,8 @@ class SessionScrubCursor:
         # 步 3：状态栏关闭时的历史清洗（上下文恢复之后，含恢复来的
         # chat_logs——它们不经 scrub 通道，这正是两份游标分开的原因）。
         self.strip = _PassCursor()
+        # M2.5：稳定布局开启且开关启用时，对历史 user 消息的旧羽笔 tail 清洗。
+        self.legacy_tail = _PassCursor()
 
 
 class HistoryScrubCursors:
@@ -164,6 +218,14 @@ class HistoryScrubCursors:
         else:
             self._sessions.move_to_end(target_id)
         return cur
+
+    def drop(self, target_id: str) -> None:
+        """丢弃单个会话游标（供 M10 读档或会话重置后清缓存）。"""
+        self._sessions.pop(target_id, None)
+
+    def clear(self) -> None:
+        """清空全部会话游标。"""
+        self._sessions.clear()
 
 
 def _cursors_for(plugin) -> HistoryScrubCursors:
@@ -276,6 +338,88 @@ def strip_status_history(plugin, target_id: str, contexts: list) -> list:
     语义正确的处理——这条消息剥离后本就不含任何可回放内容。
     """
     return _clean_history(plugin,target_id,contexts,'strip',lambda text:plugin._strip_status_artifacts(text,plugin.props.love_fields),True)
+
+
+def clear_session_cursors(plugin, target_id: str | None = None) -> None:
+    """清理单会话或全量清洗游标缓存（供 M10 读档/重置使用）。"""
+    store = getattr(plugin, "_history_scrub_cursors", None)
+    if not isinstance(store, HistoryScrubCursors):
+        return
+    if target_id is None:
+        store.clear()
+    else:
+        store.drop(target_id)
+
+
+def _has_non_text_parts(content) -> bool:
+    if not isinstance(content, list):
+        return False
+    return any(
+        not (isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str))
+        for p in content
+    )
+
+
+def scrub_legacy_tail_history(
+    plugin, target_id: str, contexts: list
+) -> tuple[list, dict]:
+    """M2.5 第三清洗通道：剥离历史 user 消息末尾的旧羽笔 [System] tail。
+
+    安全护栏：
+    - 仅处理 role == "user" 的历史消息，不碰 assistant/system/tool 与当前 req.prompt；
+    - 复用 map_text_content 保留图片/音频/推理/工具分片结构，不原地修改输入 dict；
+    - 若剥离后无任何非文本内容且可见正文为空，则保留原消息不删（防破坏交替角色序列）。
+    """
+    if not isinstance(contexts, list) or not contexts:
+        return list(contexts or []), {"scrubbed_messages": 0, "scrubbed_chars": 0}
+    cursor = _cursors_for(plugin).cursor_for(target_id).legacy_tail
+    _reset_if_stale(cursor, _inputs_fingerprint(plugin))
+    fields = getattr(getattr(plugin, "props", None), "love_fields", None)
+    love_fields = list(fields) if isinstance(fields, list) else []
+    cache = cursor.cache
+    seq: list[str] = []
+    out: list = []
+    scrubbed_messages = 0
+    scrubbed_chars = 0
+
+    def clean(raw: str) -> str:
+        key = _digest(raw)
+        seq.append(key)
+        if key in cache:
+            return cache[key]
+        value = strip_legacy_quill_tail(raw, love_fields=love_fields)
+        if len(cache) < MAX_PASS_CACHE:
+            cache[key] = value
+        return value
+
+    for message in contexts:
+        if (
+            not isinstance(message, dict)
+            or message.get("role") != "user"
+            or not isinstance(message.get("content"), (str, list))
+        ):
+            out.append(message)
+            continue
+        orig_content = message["content"]
+        new_content = map_text_content(orig_content, clean)
+        if new_content == orig_content:
+            out.append(message)
+            continue
+        # 若剥离后无非文本内容且正文为空，保留原消息不删（避免破坏 user/assistant 交替）。
+        if not _has_non_text_parts(new_content) and not text_content(new_content).strip():
+            out.append(message)
+            continue
+        diff = max(0, len(text_content(orig_content)) - len(text_content(new_content)))
+        scrubbed_messages += 1
+        scrubbed_chars += diff
+        out.append({**message, "content": new_content})
+
+    cursor.last_seq = seq
+    _gc_pass_cache(cursor, seq)
+    return out, {
+        "scrubbed_messages": scrubbed_messages,
+        "scrubbed_chars": scrubbed_chars,
+    }
 
 
 def _clean_history(plugin,target_id,contexts,channel,transform,drop_empty):

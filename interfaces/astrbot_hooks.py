@@ -2032,7 +2032,12 @@ async def handle_llm_request(
                           temporary_capability=capability,
                           sampling_window=plugin.props.cache_sampling_window if plugin.props.cache_stable_sampling else None)
         if cache_result:
-            diagnostic.update(legacy_scrub="deferred_history_preservation_not_verified",
+            _legacy_scrub_init = (
+                {"status": "pending_after_compaction"}
+                if getattr(plugin.props, "cache_scrub_legacy_tail", False)
+                else {"status": "disabled"}
+            )
+            diagnostic.update(legacy_scrub=_legacy_scrub_init,
                               effective_position="stable_layout_overrides_worldbook_position",
                               budget_scope="text_system_history_and_current_input; protected_floor_may_exceed; not_token_limit",
                               host_prefix_volatility="宿主时间、工具描述/模式、其他插件及模型路由仍可能改变最终前缀")
@@ -2058,3 +2063,51 @@ async def handle_llm_request(
         f"[Quill] 触发:{trigger} | 流式:{streaming_status} | "
         f"prompt_len={len(req.system_prompt)}"
     )
+
+
+def apply_legacy_tail_scrub(plugin, event: AstrMessageEvent, req: ProviderRequest) -> dict:
+    """M2.5：在 ContextCompactor.apply() 完成前缀投影之后清理历史旧尾段。
+
+    严格顺序约束：
+    - 必须位于 context_compactor.apply() 之后，确保检查点 source_digest 始终基于
+      未清理前缀校验，绝不导致 source_mismatch，也不修改 context_checkpoints/*.json
+      或 quill_memory.db 的 chat_logs；
+    - 仅在 cache_enabled=True、cache_scrub_legacy_tail=True 且本轮已激活时执行；
+    - 仅作用于 req.contexts 中的历史 user 消息，返回新列表与新 dict，不原地改写。
+    """
+    if not getattr(plugin.props, "cache_enabled", False):
+        return {"status": "disabled"}
+    if not event.get_extra("_quill_activated"):
+        return {"status": "disabled"}
+    target_id = plugin._get_target_id(event)
+    if not getattr(plugin.props, "cache_scrub_legacy_tail", False):
+        status = {"status": "disabled"}
+    else:
+        try:
+            contexts = req.contexts if isinstance(getattr(req, "contexts", None), list) else []
+            cleaned, stats = _history_scrub_mod.scrub_legacy_tail_history(
+                plugin, target_id, contexts
+            )
+            req.contexts = cleaned
+            shared = bool(event.get_extra("_quill_shared_context"))
+            status = {
+                "status": "active_outbound_only" if shared else "active_model_context",
+                "scrubbed_messages": int(stats.get("scrubbed_messages", 0)),
+                "scrubbed_chars": int(stats.get("scrubbed_chars", 0)),
+                "host_persistence": (
+                    "outbound_only_shared_view"
+                    if shared
+                    else "model_context_rebased_archives_preserved"
+                ),
+            }
+        except Exception as exc:
+            logger.warning("[Quill Cache] 历史旧尾段清理失败（已跳过）: %s", exc)
+            status = {"status": "error", "error_class": type(exc).__name__}
+
+    def _update_diag(trace, _st=status):
+        diag = getattr(trace, "cache_diagnostics", None)
+        if isinstance(diag, dict):
+            diag["legacy_scrub"] = _st
+
+    _trace_note(plugin, target_id, _update_diag)
+    return status
