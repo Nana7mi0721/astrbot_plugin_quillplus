@@ -43,6 +43,9 @@
   background: var(--bg-secondary);
 }
 .result-card + .result-card { margin-top: var(--sp-2); }
+/* Grid 内由 gap 控距，避免第二列首卡因相邻选择器下移 8px */
+.cfg-cols > .result-card + .result-card { margin-top: 0; }
+#snapshotDiffResult .cfg-cols { align-items: stretch; }
 .result-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .result-rank {
   width: 22px; height: 22px;

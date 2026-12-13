@@ -355,7 +355,7 @@ class SnapshotService:
             "warnings": warnings,
             "irreversible_external_items": [
                 "已发往聊天平台的历史消息无法撤回，读档也不会重新发送历史消息。",
-                "quill_usage.db 模型用量与费用台账保持独立，永不随剧情读档回滚或删除。",
+                "模型用量与费用台账保持独立，永不随剧情读档回滚或删除。",
             ],
             "auto_undo_snapshot": meta["kind"] != "auto_pre_load",
         }

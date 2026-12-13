@@ -263,7 +263,7 @@ pip install "faiss-cpu>=1.8.0" "numpy>=1.24.0" "aiosqlite>=0.19.0"
 
 - **上下文自动压缩与检查点**：当会话文本超过预设 Token 上限时，自动将早期对话提炼为摘要，保留最近 2 轮原汁原味上下文；压缩前自动在 `context_checkpoints/` 下写入原文快照，防丢防乱。
 - **手动压缩指令**：支持管理员随时发送 `/quill compact` 手动触发整理。
-- **稳定提示词缓存布局 (试用)**：重排提示词分组结构，将不变的系统协议与常驻人设置于前列，大幅提升主流大模型供应商（OpenAI、Anthropic、DeepSeek 等）的上下文缓存命中率，降低调用成本。
+- **稳定提示词缓存布局**：重排提示词分组结构，将不变的系统协议与常驻人设置于前列，大幅提升主流大模型供应商（OpenAI、Anthropic、DeepSeek 等）的上下文缓存命中率，降低调用成本。
 
 ---
 
@@ -406,8 +406,9 @@ pip install "faiss-cpu>=1.8.0" "numpy>=1.24.0" "aiosqlite>=0.19.0"
 | | `display_currency` | `original`| 费用展示币种（`original` / `CNY` / `USD`） |
 | **压缩与缓存 (compression/cache)** | `compression.enabled`| `false`| 上下文自动压缩开关 |
 | | `compression.max_tokens`| `32000` | 触发压缩的文本估算 Token 上限 |
-| | `cache.enabled` | `false`| 稳定提示词缓存布局开关（提升提供商缓存命中率） |
-| | `cache.scrub_legacy_tail` | `false` | 稳定布局下清理历史用户消息末尾的旧羽笔状态栏尾段（保留用户正文、日志与检查点） |
+| | `cache.enabled` | `true` | 稳定提示词缓存布局开关（提升提供商缓存命中率） |
+| | `cache.stable_sampling` | `true` | 素材随机池按窗口稳定采样，减少缓存前缀漂移 |
+| | `cache.scrub_legacy_tail` | `true` | 稳定布局下清理历史用户消息末尾的旧羽笔状态栏尾段（保留用户正文、日志与检查点） |
 | **剧情工作台 (narrative)** | `ledger_enabled` | `false` | 启用已确认账本注入（关闭后保留数据与面板离线管理） |
 | | `scene_enabled` | `false` | 启用当前场景计划注入（目标与未解线索明确标为计划） |
 | | `extract_enabled` | `false` | 启用单发候选抽取（额外模型调用，结果一律进入人工审核） |

@@ -23,6 +23,34 @@ const KIND_LABELS = Object.freeze({
   scene_milestone: "场景里程碑",
 });
 
+const SCENE_STATUS_LABELS = Object.freeze({
+  active: "进行中",
+  paused: "已暂停",
+  completed: "已结束",
+  ended: "已结束",
+});
+
+const CLUE_STATUS_LABELS = Object.freeze({
+  open: "未解",
+  resolved: "已收束",
+});
+
+const DIFF_KIND_LABELS = Object.freeze({
+  added: "新增",
+  removed: "移除",
+  changed: "变更",
+  modified: "修改",
+  status_changed: "状态变化",
+});
+
+function _statusLabel(status) {
+  return SCENE_STATUS_LABELS[status] || CLUE_STATUS_LABELS[status] || status || "—";
+}
+
+function _diffKindLabel(kind) {
+  return DIFF_KIND_LABELS[kind] || kind || "变更";
+}
+
 let currentScope = null;
 let snapshotItems = [];
 let latestQuota = null;
@@ -84,9 +112,9 @@ function _renderQuota(quota) {
     `<div class="row-wrap">`
       + `<span class="badge badge--off">本会话存档：${Number(quota.scope_manual_count || 0)} / ${Number(quota.max_per_scope || 20)}（自动撤销 ${Number(quota.scope_auto_count || 0)} 份）</span>`
       + `<span class="badge badge--off">单档上限：${Number(quota.max_bytes_mb || 5)} MB</span>`
-      + `<span class="fs-12 t3">全实例配额：${usedMb} / ${totalMb} MB（${pct}%）</span>`
+      + `<span class="fs-12 t3 nowrap">全实例配额</span>`
+      + `<div class="ux-prog ux-prog--wide"><span class="ux-prog-track"><i class="${tone}" style="width:${pct}%"></i></span><span class="ux-prog-label">${usedMb} / ${totalMb} MB（${pct}%）</span></div>`
       + `</div>`
-      + `<div class="ux-prog ux-prog--wide mt-2"><span class="ux-prog-track"><i class="${tone}" style="width:${pct}%"></i></span></div>`
   );
 }
 
@@ -112,7 +140,8 @@ function _renderList(items) {
   }
   const rows = items.map(it => {
     const s = it.summary || {};
-    const summaryText = `记忆 ${s.memories ?? 0}（核心 ${s.core_memories ?? 0}） · 账本 ${s.ledger_events ?? 0} · 场景 ${s.scenes ?? 0} · 对话 ${s.host_messages ?? 0}`;
+    const logSuffix = s.chat_logs ? `（日志 ${s.chat_logs}）` : "";
+    const summaryText = `记忆 ${s.memories ?? 0}（核心 ${s.core_memories ?? 0}） · 账本 ${s.ledger_events ?? 0} · 场景 ${s.scenes ?? 0} · 对话 ${s.host_messages ?? 0}${logSuffix}`;
     return `<tr>`
       + `<td><div><b>${esc(it.title || it.snapshot_id)}</b></div><div class="fs-12 t3">${_kindBadge(it.kind)} <span class="mono">${esc(it.snapshot_id)}</span></div>${it.note ? `<div class="fs-12 t3 mt-1">${esc(it.note)}</div>` : ""}</td>`
       + `<td class="fs-12">${esc(summaryText)}${s.active_scene_title ? `<div class="t3">当时场景：${esc(s.active_scene_title)}</div>` : ""}</td>`
@@ -154,7 +183,7 @@ async function loadSnapshots(scope) {
 }
 
 async function refreshSnapshots(btn) {
-  return withBusy(btn, () => loadSnapshots(currentScope));
+  return withBusy(btn, "刷新中…", () => loadSnapshots(currentScope));
 }
 
 function openSnapshotCreateModal() {
@@ -189,7 +218,7 @@ async function openSnapshotReplay(el) {
       ? chapters.map(ch => {
           const clues = (ch.clues || []).map(c => `<span class="badge ${c.status === "resolved" ? "badge--green" : "badge--yellow"}">${esc(c.title)}（${c.status === "resolved" ? "已收束" : "未解"}）</span>`).join(" ");
           return `<div class="result-card mb-2">`
-            + `<div class="row-wrap"><b>${esc(ch.title)}</b><span class="badge badge--off">${esc(ch.status)}</span>${ch.location ? `<span class="fs-12 t3">地点：${esc(ch.location)}</span>` : ""}${ch.story_time ? `<span class="fs-12 t3">剧情时间：${esc(ch.story_time)}</span>` : ""}</div>`
+            + `<div class="row-wrap"><b>${esc(ch.title)}</b><span class="badge badge--off">${esc(_statusLabel(ch.status))}</span>${ch.location ? `<span class="fs-12 t3">地点：${esc(ch.location)}</span>` : ""}${ch.story_time ? `<span class="fs-12 t3">剧情时间：${esc(ch.story_time)}</span>` : ""}</div>`
             + `${ch.goal ? `<div class="fs-12 mt-1">目标：${esc(ch.goal)}</div>` : ""}`
             + `${clues ? `<div class="row-wrap mt-1">${clues}</div>` : ""}`
             + `${ch.recap?.summary ? `<div class="fs-12 t3 mt-1">回顾：${esc(ch.recap.summary)}</div>` : ""}`
@@ -229,7 +258,7 @@ async function runSnapshotDiff(btn) {
     showToast("请选择两份不同的存档", "warning");
     return;
   }
-  return withBusy(btn, async () => {
+  return withBusy(btn, "对比中…", async () => {
     try {
       const diff = await api(`/snapshots/diff?from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}`);
       const d = diff?.counts_delta || {};
@@ -240,10 +269,10 @@ async function runSnapshotDiff(btn) {
       const led = diff.ledger || {};
       const mem = diff.memories || {};
       const scHtml = (diff.scenes || []).length
-        ? diff.scenes.map(s => `<div class="fs-12">${esc(s.title || s.scene_id)}（${esc(s.kind)}${s.before_status ? `：${esc(s.before_status)} → ${esc(s.after_status)}` : ""}）</div>`).join("")
+        ? diff.scenes.map(s => `<div class="fs-12">${esc(s.title || s.scene_id)}（${esc(_diffKindLabel(s.kind))}${s.before_status ? `：${esc(_statusLabel(s.before_status))} → ${esc(_statusLabel(s.after_status))}` : ""}）</div>`).join("")
         : '<div class="fs-12 t3">场景无变化</div>';
       const clHtml = (diff.clues || []).length
-        ? diff.clues.map(c => `<div class="fs-12">[${esc(c.scene_title)}] ${esc(c.text)}（${esc(c.kind)}${c.before_status ? `：${esc(c.before_status)} → ${esc(c.after_status)}` : ""}）</div>`).join("")
+        ? diff.clues.map(c => `<div class="fs-12">[${esc(c.scene_title)}] ${esc(c.text)}（${esc(_diffKindLabel(c.kind))}${c.before_status ? `：${esc(_statusLabel(c.before_status))} → ${esc(_statusLabel(c.after_status))}` : ""}）</div>`).join("")
         : '<div class="fs-12 t3">线索无变化</div>';
       _setHtml(
         "#snapshotDiffResult",
@@ -284,7 +313,7 @@ function _renderPreviewBody(preview, heading) {
     + `</div>`
     + warnings
     + (preview.auto_undo_snapshot ? '<div class="note mb-3"><span>执行读档前会自动拍取一份完整备份，后续可随时一键「撤销上次读档」复活当前全部数据。</span></div>' : "")
-    + `<div class="result-card"><div class="cfg-field-label mb-1">不可恢复的外部项说明</div><ul class="fs-12 m-0 pl-4">${irrev}</ul></div>`;
+    + `<div class="result-card"><div class="cfg-field-label mb-1">不可恢复的外部项说明</div><ul class="fs-12 m-0" style="padding-left:18px">${irrev}</ul></div>`;
 }
 
 async function openSnapshotLoadWizard(el) {

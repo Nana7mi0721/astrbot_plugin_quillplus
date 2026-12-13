@@ -248,11 +248,11 @@ class QuillConfig:
         self.compression_max_tokens = min(1000000, max(1024, _safe_int(compression.get("max_tokens"), 32000)))
         self.compression_provider_id = str(compression.get("provider_id", "") or "")[:200]
         cache = _get_nested(self._raw, "cache", {}) or {}
-        self.cache_enabled: bool = _safe_bool(cache.get("enabled"), False)
+        self.cache_enabled: bool = _safe_bool(cache.get("enabled"), True)
         self.cache_dynamic_to_user_tail: bool = _safe_bool(cache.get("dynamic_to_user_tail"), False)
-        self.cache_stable_sampling: bool = _safe_bool(cache.get("stable_sampling"), False)
+        self.cache_stable_sampling: bool = _safe_bool(cache.get("stable_sampling"), True)
         self.cache_sampling_window: int = min(100, max(1, _safe_int(cache.get("sampling_window", 3), 3)))
-        self.cache_scrub_legacy_tail: bool = _safe_bool(cache.get("scrub_legacy_tail"), False)
+        self.cache_scrub_legacy_tail: bool = _safe_bool(cache.get("scrub_legacy_tail"), True)
 
         # ── M8 剧情账本与场景工作台：管理数据始终保留，开关只控制注入/抽取 ──
         narrative = _get_nested(self._raw, "narrative", {}) or {}

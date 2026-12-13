@@ -480,7 +480,7 @@
       "enabled": {
         "type": "bool",
         "description": "启用稳定提示词布局",
-        "default": false,
+        "default": true,
         "hint": "把注入段按固定顺序与分组排列，让连续请求尽量共享同一前缀，从而提升供应商侧缓存命中率。开启后会覆盖世界书注入位置，可能改变模型行为并增加常驻输入；关闭恢复旧布局。"
       },
       "dynamic_to_user_tail": {
@@ -492,7 +492,7 @@
       "stable_sampling": {
         "type": "bool",
         "description": "稳定素材采样",
-        "default": false,
+        "default": true,
         "hint": "让随机素材在采样窗口内保持同一批样本，避免每轮抽到不同素材导致缓存前缀失效；仅在稳定提示词布局开启时有效。"
       },
       "sampling_window": {
@@ -504,7 +504,7 @@
       "scrub_legacy_tail": {
         "type": "bool",
         "description": "清理历史旧状态栏尾段",
-        "default": false,
+        "default": true,
         "hint": "在启用稳定提示词布局后，自动剥离历史用户消息末尾由旧布局残留的羽笔 [System] 状态栏指令，不触碰用户正文、WebChat 展示存档、原始 chat_logs 与压缩检查点。"
       }
     }
