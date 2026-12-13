@@ -1,0 +1,157 @@
+/* M11 项目包与玩法预设页面样式（对齐 macOS 27 HIG 与面板设计 token） */
+
+#pane-project .proj-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+#pane-project .proj-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
+  gap: var(--sp-4);
+}
+
+#pane-project .proj-preset-card {
+  display: flex;
+  flex-direction: column;
+}
+
+#pane-project .proj-preset-card .card-body {
+  flex: 1;
+}
+
+#pane-project .proj-preset-card .card-body-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: var(--sp-3);
+}
+
+#pane-project .proj-list {
+  margin: 0;
+  padding-left: var(--sp-4);
+  font-size: var(--fs-12);
+  line-height: 18px;
+  color: var(--label-2);
+}
+
+#pane-project .proj-list li + li {
+  margin-top: 2px;
+}
+
+#pane-project .proj-provider-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+#pane-project .proj-preset-foot {
+  margin-top: auto;
+  padding-top: var(--sp-2);
+  border-top: .5px solid var(--separator);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+#pane-project .proj-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-4);
+}
+
+#pane-project .proj-pick-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+#pane-project .proj-pick-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--fill-quaternary);
+  font-size: var(--fs-13);
+}
+
+#pane-project .proj-pick-label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+#pane-project .proj-pick-label input[type="checkbox"] {
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+
+#pane-project .proj-pick-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+#pane-project .proj-pick-title {
+  font-weight: 500;
+  color: var(--label-1);
+  overflow-wrap: anywhere;
+}
+
+#pane-project .proj-pick-sub {
+  font-size: var(--fs-11);
+  color: var(--label-3);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+#pane-project .proj-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+#pane-project .proj-action-select {
+  min-width: 118px;
+}
+
+#pane-project .proj-ext-item {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-sm);
+  background: var(--fill-quaternary);
+  margin-bottom: var(--sp-2);
+}
+
+#pane-project .proj-ext-item:last-child {
+  margin-bottom: 0;
+}
+
+.proj-modal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-12);
+}
+
+.proj-modal-table th,
+.proj-modal-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: .5px solid var(--separator);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.proj-modal-table th {
+  color: var(--label-3);
+  font-weight: 600;
+}

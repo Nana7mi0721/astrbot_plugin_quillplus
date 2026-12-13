@@ -1,4 +1,5 @@
 import { loadTasks } from "./tasks.js";
+import { loadProjectPage } from "./project.js";
 import { closeGroupRecent, loadGroups } from "./groups.js";
 import { loadUsage, disposeUsage } from "./usage.js";
 import { loadNarrative } from "./ledger.js";
@@ -589,6 +590,7 @@ function switchTab(tab) {
   else if (tab === "groups") loadGroups();
   else if (tab === "usage") loadUsage();
   else if (tab === "trace") loadTracePage();
+  else if (tab === "project") loadProjectPage();
   else if (tab === "config") {
     loadGlobalSettings();
     loadHealth();

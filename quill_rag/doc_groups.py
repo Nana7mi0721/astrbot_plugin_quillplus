@@ -353,6 +353,36 @@ class DocGroupStore:
                 out.append(item)
             return out
 
+    async def upsert_group(self, name: str, sources: Iterable[str], *, replace: bool = False) -> list[str]:
+        """M11 原子创建或覆盖文档分组及其成员引用（写盘失败回滚内存）。"""
+        clean = normalize_group_name(name)
+        clean_sources = [str(s or "").strip() for s in (sources or []) if str(s or "").strip()]
+        await self.load()
+        async with self._lock:
+            existed = clean in self._groups
+            if not existed and len(self._groups) >= MAX_GROUPS:
+                raise ValueError(f"分组数量已达上限（{MAX_GROUPS} 个）")
+            _snap = self._snapshot()
+            if not existed:
+                self._groups.append(clean)
+            if replace:
+                for src, grp in list(self._assign.items()):
+                    if grp == clean:
+                        self._assign.pop(src, None)
+            for src in clean_sources:
+                self._assign[src] = clean
+            await self._persist_or_raise(_snap)
+            return [src for src, grp in self._assign.items() if grp == clean]
+
+    async def restore_snapshot(self, snap: dict) -> None:
+        """M11 失败补偿：把分组与分配映射原子恢复到操作前快照。"""
+        await self.load()
+        async with self._lock:
+            cur = self._snapshot()
+            self._groups = list(snap.get("groups") or [])
+            self._assign = dict(snap.get("assign") or {})
+            await self._persist_or_raise(cur)
+
 
 def _self_test() -> None:  # pragma: no cover — 手工自检（python -m quill_rag.doc_groups）
     import asyncio

@@ -444,10 +444,12 @@ function openSceneEditor(elOrId) {
   const scene = id ? _sceneById(id) : null;
   if (id && !scene) { showToast("场景已变化，请刷新后重试", "warning"); return; }
   if (scene?.status === "completed") { showToast("已结束场景不可编辑", "warning"); return; }
+  const epoch = ++modalEpoch;
   S._modalState = { type: "narrative-scene", sceneId: id, scopeKey: _scopeKey(selectedScope) };
   $("#modalTitle").textContent = scene ? "编辑场景" : "新建场景";
   const clues = Array.isArray(scene?.clues) ? scene.clues : [];
-  $("#modalBody").innerHTML = `<input type="hidden" id="narrativeSceneId" value="${esc(id)}">
+  const tplBar = scene ? "" : '<div class="form-group" id="narrativeSceneTplBar" hidden><label for="narrativeSceneTplSelect">从项目场景模板填充（可选）</label><select class="field field--wide" id="narrativeSceneTplSelect"></select></div>';
+  $("#modalBody").innerHTML = `<input type="hidden" id="narrativeSceneId" value="${esc(id)}">${tplBar}
     <div class="form-group"><label for="narrativeSceneTitle">场景标题</label><input class="field field--wide" id="narrativeSceneTitle" maxlength="120" value="${esc(scene?.title || "")}" placeholder="这一段剧情发生什么？"></div>
     <div class="form-row"><div class="form-group"><label for="narrativeSceneStoryTime">故事时间</label><input class="field" id="narrativeSceneStoryTime" value="${esc(_text(scene?.story_time))}"></div><div class="form-group"><label for="narrativeSceneLocation">地点</label><input class="field" id="narrativeSceneLocation" value="${esc(_text(scene?.location))}"></div></div>
     <div class="form-group"><label for="narrativeSceneParticipants">参与者（逗号或换行分隔）</label><textarea class="field field--wide" id="narrativeSceneParticipants" rows="2">${esc(Array.isArray(scene?.participants) ? scene.participants.join("\n") : _text(scene?.participants))}</textarea></div>
@@ -460,6 +462,34 @@ function openSceneEditor(elOrId) {
   $("#modalSaveBtn").hidden = false;
   $("#modalSaveBtn").textContent = scene ? "保存场景" : "创建场景";
   openModal();
+  if (!scene) {
+    api("/project/scene_templates").then(res => {
+      if (epoch !== modalEpoch || S._modalState?.type !== "narrative-scene") return;
+      const items = (res && ((res.data && res.data.items) || res.items)) || [];
+      const bar = $("#narrativeSceneTplBar");
+      const sel = $("#narrativeSceneTplSelect");
+      if (!bar || !sel || !items.length) return;
+      bar.hidden = false;
+      sel.innerHTML = '<option value="">不使用模板（手动填写）</option>'
+        + items.map((t, i) => `<option value="${i}">${esc(t.title || t.template_id)}</option>`).join("");
+      sel.onchange = () => {
+        const idx = Number(sel.value);
+        const tpl = Number.isInteger(idx) ? items[idx] : null;
+        if (!tpl) return;
+        const setVal = (s, v) => { const el = $(s); if (el) el.value = v || ""; };
+        setVal("#narrativeSceneTitle", tpl.title);
+        setVal("#narrativeSceneStoryTime", tpl.story_time);
+        setVal("#narrativeSceneLocation", tpl.location);
+        setVal("#narrativeSceneParticipants", Array.isArray(tpl.participants) ? tpl.participants.join("\n") : "");
+        setVal("#narrativeScenePov", tpl.pov);
+        setVal("#narrativeSceneGoal", tpl.goal);
+        setVal("#narrativeSceneEntry", tpl.entry_condition);
+        setVal("#narrativeSceneCompletion", tpl.completion_condition);
+        setVal("#narrativeSceneNewClues", Array.isArray(tpl.clues) ? tpl.clues.map(c => c?.text || "").filter(Boolean).join("\n") : "");
+        setVal("#narrativeSceneRefs", Array.isArray(tpl.refs) ? tpl.refs.join("\n") : "");
+      };
+    }).catch(() => {});
+  }
 }
 
 async function saveScene() {

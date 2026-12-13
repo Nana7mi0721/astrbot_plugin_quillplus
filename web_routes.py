@@ -287,6 +287,11 @@ _MUTATING_ROUTES: frozenset = frozenset({
     "snapshots_list", "snapshots_create", "snapshots_detail", "snapshots_replay",
     "snapshots_diff", "snapshots_preview_load", "snapshots_load",
     "snapshots_undo_load", "snapshots_delete", "operations_retry",
+    # M11：RP 项目包、玩法预设与场景模板（全部登记管理员闸）。
+    "project_catalog", "project_export", "project_export_base64",
+    "project_preview", "project_apply",
+    "project_presets", "project_preset_preview", "project_preset_apply",
+    "project_scene_templates", "project_scene_template_delete", "project_operations",
 })
 
 # 新增写入口默认要求管理身份；只有这些既有 POST 查询明确按只读处理。
@@ -596,6 +601,19 @@ class QuillRoutes:
         _r(f"/{PLUGIN_NAME}/snapshots/undo-load", self.snapshots_undo_load, ["POST"], "撤销最近一次读档(管理员)")
         _r(f"/{PLUGIN_NAME}/snapshots/delete", self.snapshots_delete, ["POST"], "删除存档并释放配额(管理员)")
         _r(f"/{PLUGIN_NAME}/operations/retry", self.operations_retry, ["POST"], "重试失败的持久恢复操作(管理员)")
+
+        # ── M11 RP 项目包、玩法预设与资源迁移 ──
+        _r(f"/{PLUGIN_NAME}/project/catalog", self.project_catalog, ["GET"], "项目包可导出资源清单与预设目录(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/export", self.project_export, ["POST"], "流式导出项目包 ZIP(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/export_base64", self.project_export_base64, ["POST"], "导出项目包 Base64(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/preview", self.project_preview, ["POST"], "预览项目包四态差异与外部依赖(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/apply", self.project_apply, ["POST"], "应用已确认的项目包资源(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/presets", self.project_presets, ["GET"], "列出玩法预设与模型就绪度(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/presets/preview", self.project_preset_preview, ["POST"], "逐项预览玩法预设差异(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/presets/apply", self.project_preset_apply, ["POST"], "按勾选应用玩法预设(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/scene_templates", self.project_scene_templates, ["GET"], "列出已保存的场景模板(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/scene_templates/delete", self.project_scene_template_delete, ["POST"], "删除场景模板(管理员)")
+        _r(f"/{PLUGIN_NAME}/project/operations", self.project_operations, ["GET"], "查询近期项目包应用日志(管理员)")
 
         # ── Provider 列表 (配置面板下拉) ──
         _r(f"/{PLUGIN_NAME}/provider/list",    self.provider_list,  ["GET"],    "列出可用模型提供商")
@@ -2560,6 +2578,315 @@ class QuillRoutes:
         except Exception as exc:
             logger.error("[Quill Recovery] 手动重试操作 %s 失败: %s", op_id, exc, exc_info=True)
             return error_response(f"重试恢复失败: {type(exc).__name__}", status_code=500)
+
+    # ── M11 RP 项目包、玩法预设与资源迁移 ────────────────────
+
+    def _project_svc(self):
+        plugin = self.plugin
+        svc = getattr(plugin, "project_pack_service", None) if plugin is not None else None
+        if svc is None:
+            return None, error_response("项目包服务暂不可用，请检查插件状态", status_code=503)
+        return svc, None
+
+    @staticmethod
+    def _project_value_error(exc: ValueError):
+        msg = str(exc) or "项目包参数无效"
+        if "不存在" in msg or "未找到" in msg:
+            code = 404
+        elif any(tok in msg for tok in ("冲突", "已发生本地变更", "正在进行", "过期")):
+            code = 409
+        elif "超过" in msg and ("上限" in msg or "MB" in msg):
+            code = 413
+        else:
+            code = 400
+        return error_response(msg, status_code=code)
+
+    @_api_handler
+    async def project_catalog(self):
+        """列出当前实例可打包资源清单、外部依赖概览与玩法预设目录。"""
+        svc, err = self._project_svc()
+        if err:
+            return err
+        data = await svc.catalog()
+        return json_response({"status": "ok", "data": data})
+
+    @_api_handler
+    async def project_export(self):
+        """流式导出项目包 ZIP（写磁盘临时文件后按块回传，零大内存 BytesIO）。"""
+        from starlette.responses import StreamingResponse
+        svc, err = self._project_svc()
+        if err:
+            return err
+        data = await _json_body()
+        try:
+            zip_path, filename, size, _manifest, _warnings = await svc.export_pack_to_file(data)
+        except ValueError as exc:
+            return self._project_value_error(exc)
+        except QuillError:
+            raise
+        except Exception as exc:
+            logger.error("[Quill Project] export 失败: %s", exc, exc_info=True)
+            return error_response(f"导出项目包失败: {type(exc).__name__}", status_code=500)
+
+        def _iter_file():
+            try:
+                with open(zip_path, "rb") as fh:
+                    while True:
+                        chunk = fh.read(256 * 1024)
+                        if not chunk:
+                            break
+                        yield chunk
+            finally:
+                try:
+                    os.remove(zip_path)
+                except OSError:
+                    pass
+
+        return StreamingResponse(
+            _iter_file(),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{_urlquote(filename)}",
+                "Content-Length": str(size),
+            },
+        )
+
+    @_api_handler
+    async def project_export_base64(self):
+        """供受限 iframe 面板桥接使用的项目包导出端点（仍基于磁盘临时文件构建）。"""
+        import base64
+        from .quill.services.project_pack import MAX_PACK_BASE64_BYTES
+        svc, err = self._project_svc()
+        if err:
+            return err
+        data = await _json_body()
+        zip_path = None
+        try:
+            zip_path, filename, size, manifest, warnings = await svc.export_pack_to_file(data)
+            if size > MAX_PACK_BASE64_BYTES:
+                return error_response(
+                    f"项目包体积 {size / 1024 / 1024:.1f} MB 超过面板桥接下载上限"
+                    f"（{MAX_PACK_BASE64_BYTES // (1024 * 1024)} MB），请减少资源或取消勾选存档后重试",
+                    status_code=413,
+                )
+            raw = await asyncio.to_thread(zip_path.read_bytes)
+            b64 = await asyncio.to_thread(lambda b: base64.b64encode(b).decode("ascii"), raw)
+            return json_response({
+                "status": "ok",
+                "data": {
+                    "filename": filename,
+                    "b64_data": b64,
+                    "size": size,
+                    "manifest": manifest,
+                    "warnings": warnings,
+                },
+            })
+        except ValueError as exc:
+            return self._project_value_error(exc)
+        except QuillError:
+            raise
+        except Exception as exc:
+            logger.error("[Quill Project] export_base64 失败: %s", exc, exc_info=True)
+            return error_response(f"导出项目包失败: {type(exc).__name__}", status_code=500)
+        finally:
+            if zip_path is not None and os.path.exists(zip_path):
+                try:
+                    os.remove(zip_path)
+                except OSError:
+                    pass
+
+    @_api_handler
+    async def project_preview(self):
+        """上传项目包预览四态差异（支持 multipart、JSON base64 与原始 zip 流），不改任何业务数据。"""
+        from .quill.services.project_pack import MAX_PACK_COMPRESSED_BYTES
+        svc, err = self._project_svc()
+        if err:
+            return err
+
+        raw_bytes = None
+        filename = "pack.quillproj.zip"
+        try:
+            upload = await read_upload(
+                request,
+                keys=("file", "pack", "upload"),
+                limit=MAX_PACK_COMPRESSED_BYTES,
+                default_filename="pack.quillproj.zip",
+            )
+            if upload is not None:
+                raw_bytes = upload.data
+                filename = upload.filename
+            else:
+                declared = _declared_length(request)
+                if declared is not None and declared > MAX_PACK_COMPRESSED_BYTES:
+                    return error_response(
+                        f"项目包超过大小上限（最大 {MAX_PACK_COMPRESSED_BYTES // (1024 * 1024)} MB）",
+                        status_code=413,
+                    )
+                body = await request.body()
+                if body and body[:4] == b"PK\x03\x04":
+                    raw_bytes = body
+        except UploadTooLarge as exc:
+            return error_response(str(exc), status_code=413)
+        except UploadError as exc:
+            return error_response(error_text("项目包上传解码失败", exc), status_code=400)
+
+        if not raw_bytes:
+            return error_response("请上传 .quillproj.zip 项目包文件", status_code=400)
+
+        try:
+            report = await svc.preview_pack_bytes(raw_bytes, filename=filename)
+            return json_response({"status": "ok", "data": report})
+        except ValueError as exc:
+            return self._project_value_error(exc)
+        except QuillError:
+            raise
+        except Exception as exc:
+            logger.error("[Quill Project] preview 失败: %s", exc, exc_info=True)
+            return error_response(f"预览项目包失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def project_apply(self):
+        """按用户勾选与冲突策略应用项目包（全过程串行于维护锁，失败自动逆序补偿回滚）。"""
+        from .quill.services.project_pack import MAX_PACK_COMPRESSED_BYTES
+        svc, err = self._project_svc()
+        if err:
+            return err
+        data = await _json_body()
+        preview_id = str(data.get("preview_id") or "").strip()
+        b64 = str(data.get("b64_data") or "").strip()
+        raw_bytes = None
+        if b64:
+            max_b64_chars = (MAX_PACK_COMPRESSED_BYTES // 3 + 1) * 4 + 16
+            if len(b64) > max_b64_chars:
+                return error_response(
+                    f"项目包超过大小上限（最大 {MAX_PACK_COMPRESSED_BYTES // (1024 * 1024)} MB）",
+                    status_code=413,
+                )
+            try:
+                raw_bytes = decode_base64(b64)
+            except UploadError as exc:
+                return error_response(error_text("Base64 解码失败", exc), status_code=400)
+        if not preview_id and not raw_bytes:
+            return error_response("缺少 preview_id 或 b64_data", status_code=400)
+
+        selections = data.get("selections")
+        target_scope_id = str(data.get("target_scope_id") or "").strip()
+        atomic_rollback = bool(data.get("atomic_rollback", True))
+
+        if self._maintenance_lock.locked():
+            return error_response("当前正在执行备份、恢复或项目包写入，请稍候再试", status_code=409)
+        async with self._maintenance_lock:
+            try:
+                res = await svc.apply_pack(
+                    preview_id=preview_id,
+                    raw_bytes=raw_bytes,
+                    selections=selections,
+                    target_scope_id=target_scope_id,
+                    atomic_rollback=atomic_rollback,
+                )
+                return json_response({"status": "ok", "data": res})
+            except ValueError as exc:
+                return self._project_value_error(exc)
+            except QuillError:
+                raise
+            except Exception as exc:
+                logger.error("[Quill Project] apply 失败: %s", exc, exc_info=True)
+                return error_response(f"应用项目包失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def project_presets(self):
+        """列出全部内置玩法预设与当前实例 Provider 就绪状态。"""
+        svc, err = self._project_svc()
+        if err:
+            return err
+        presets = await svc.list_presets()
+        return json_response({"status": "ok", "data": {"presets": presets}})
+
+    @_api_handler
+    async def project_preset_preview(self):
+        """逐项预览玩法预设与本机当前配置的差异（含额外模型调用与缺失 Provider 提示）。"""
+        svc, err = self._project_svc()
+        if err:
+            return err
+        data = await _json_body()
+        preset_id = str(data.get("preset_id") or "").strip()
+        if not preset_id:
+            return error_response("缺少 preset_id", status_code=400)
+        try:
+            preview = await svc.preview_preset(preset_id)
+            return json_response({"status": "ok", "data": preview})
+        except ValueError as exc:
+            return self._project_value_error(exc)
+        except QuillError:
+            raise
+
+    @_api_handler
+    async def project_preset_apply(self):
+        """按用户勾选逐项应用玩法预设。"""
+        svc, err = self._project_svc()
+        if err:
+            return err
+        data = await _json_body()
+        preset_id = str(data.get("preset_id") or "").strip()
+        if not preset_id:
+            return error_response("缺少 preset_id", status_code=400)
+        selected_keys = data.get("selected_keys")
+        if selected_keys is not None and not isinstance(selected_keys, list):
+            return error_response("selected_keys 必须是字符串数组", status_code=400)
+        apply_wr_preset = bool(data.get("apply_wr_preset", True))
+        apply_scene_template = bool(data.get("apply_scene_template", False))
+
+        if self._maintenance_lock.locked():
+            return error_response("当前正在执行维护写入操作，请稍候再试", status_code=409)
+        async with self._maintenance_lock:
+            try:
+                res = await svc.apply_preset(
+                    preset_id,
+                    selected_keys=selected_keys,
+                    apply_wr_preset=apply_wr_preset,
+                    apply_scene_template=apply_scene_template,
+                )
+                return json_response({"status": "ok", "data": res})
+            except ValueError as exc:
+                return self._project_value_error(exc)
+            except QuillError:
+                raise
+            except Exception as exc:
+                logger.error("[Quill Project] apply_preset 失败: %s", exc, exc_info=True)
+                return error_response(f"应用玩法预设失败: {type(exc).__name__}", status_code=500)
+
+    @_api_handler
+    async def project_scene_templates(self):
+        """列出已保存的可移植场景模板（供项目包页与 M8 剧情工作台复用）。"""
+        svc, err = self._project_svc()
+        if err:
+            return err
+        items = await svc.scene_templates.list_templates()
+        return json_response({"status": "ok", "data": {"items": items}})
+
+    @_api_handler
+    async def project_scene_template_delete(self):
+        """删除一条已保存的场景模板。"""
+        svc, err = self._project_svc()
+        if err:
+            return err
+        data = await _json_body()
+        tid = str(data.get("template_id") or "").strip()
+        if not tid:
+            return error_response("缺少 template_id", status_code=400)
+        deleted = await svc.scene_templates.delete_template(tid)
+        if not deleted:
+            return error_response("未找到对应场景模板", status_code=404)
+        return json_response({"status": "ok", "data": {"deleted": True, "template_id": tid}})
+
+    @_api_handler
+    async def project_operations(self):
+        """查询近期项目包应用操作日志（含完成、回滚与失败恢复线索）。"""
+        svc, err = self._project_svc()
+        if err:
+            return err
+        items = await svc.list_operations(limit=20)
+        return json_response({"status": "ok", "data": {"items": items}})
 
     # ── Provider List ─────────────────────────────────────────
 

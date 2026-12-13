@@ -1,4 +1,5 @@
 import { loadTasks, cancelTask, inspectScope, retryOperation } from "./pages/tasks.js";
+import { applyProjectImport, confirmProjectModal, deleteSceneTemplate, exportProjectPack, loadProjectPage, openPresetPreviewModal, previewProjectZip, projectExportSelectGroup, projectImportBulkAction, switchProjectSubtab, toggleExportSnapshots } from "./pages/project.js";
 import { loadGroups, editGroup, previewGroup, saveGroup, archiveGroup, showGroupRecent, closeGroupRecent, linkGroupActors } from "./pages/groups.js";
 import { changeLedgerPage, endScene, loadNarrative, onNarrativeScopeChange, openFactEditor, openSceneEditor, refreshNarrative, reviewFact, saveNarrativeModal, setClueStatus, showFactDetail, showSceneDetail, switchNarrativeSubtab, switchScene } from "./pages/ledger.js";
 import { confirmSnapshotModal, deleteSnapshot, openSnapshotCreateModal, openSnapshotLoadWizard, openSnapshotReplay, openSnapshotUndoWizard, refreshSnapshots, runSnapshotDiff } from "./components/snapshots.js";
@@ -59,6 +60,14 @@ const ACTIONS = {
   "snapshot-undo-preview": () => openSnapshotUndoWizard(),
   "snapshot-delete": el => deleteSnapshot(el),
   "operation-retry": el => retryOperation(el.dataset.id, el),
+  "project-subtab": el => switchProjectSubtab(el),
+  "project-refresh": el => loadProjectPage(el),
+  "project-preset-preview": el => openPresetPreviewModal(el),
+  "project-export-group": el => projectExportSelectGroup(el),
+  "project-export-run": el => exportProjectPack(el),
+  "project-scene-tpl-delete": el => deleteSceneTemplate(el),
+  "project-import-bulk": el => projectImportBulkAction(el),
+  "project-import-apply": el => applyProjectImport(el),
   "tasks-refresh": () => loadTasks(true),
   "groups-refresh": () => loadGroups(),
   "group-new": () => editGroup(),
@@ -256,6 +265,7 @@ async function saveModal() {
   if (st && st.type === "group") return saveGroup();
   if (st && String(st.type || "").startsWith("narrative-")) return saveNarrativeModal();
   if (st && String(st.type || "").startsWith("snapshot-")) return confirmSnapshotModal(() => refreshNarrative());
+  if (st && st.type === "project-preset-apply") return confirmProjectModal();
   if (st && st.type === "persona") return savePersona();
   if (st && st.type === "wb-entry") return saveWBEntry();
   if (st && st.type === "wb-create") return saveWBCreate();
@@ -368,6 +378,13 @@ function bindEvents() {
     // 角色卡高级扩展：子知识库组勾选（整库/全选）与组内文档勾选联动
     if (t.classList.contains("cb-rag-grp") || t.classList.contains("cb-rag-all")) { onRagGroupToggle(t); return; }
     if (t.classList.contains("cb-rag-bind") && t.closest(".ext-group")) { syncRagGroup(t.closest(".ext-group")); return; }
+    if (t.id === "projExpIncludeSnapshots") { toggleExportSnapshots(t); return; }
+    if (t.classList.contains("proj-action-select")) {
+      const row = t.closest("tr[data-proj-item-key]");
+      const cb = row && row.querySelector(".proj-imp-cb");
+      if (cb && !cb.disabled) cb.checked = t.value !== "keep_local";
+      return;
+    }
     // 配置表单变化 → 标记未保存
     if (t.closest("#pane-config") && t.matches("input, select, textarea")) markDirty();
   });
@@ -534,6 +551,7 @@ function bindEvents() {
       case "persona-import": importPersona(t); break;
       case "mem-import": importMemories(t); break;
       case "backup-restore": backupRestore(t); break;
+      case "project-import-zip": previewProjectZip(t); break;
       default: break;
     }
   });

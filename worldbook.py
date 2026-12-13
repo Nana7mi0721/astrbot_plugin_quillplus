@@ -1057,6 +1057,46 @@ class WorldbookManager:
             self.worldbooks[name] = wb
         return True
 
+    def save_worldbook(self, name: str, data: dict, *, normalize: bool = True) -> dict:
+        """M11 原子保存整本世界书（校验名称、可选归一条目规则、原子落盘并刷新缓存）。"""
+        if not _validate_name(name):
+            raise ValueError(f"世界书名称不合法: {name!r}")
+        if not isinstance(data, dict):
+            raise ValueError("世界书数据格式无效")
+        raw_entries = data.get("entries")
+        if raw_entries is None:
+            raw_entries = []
+        elif not isinstance(raw_entries, list):
+            raise ValueError("世界书 entries 必须为列表")
+
+        entries: List[dict] = []
+        seen_ids: set = set()
+        for idx, item in enumerate(raw_entries):
+            if not isinstance(item, dict):
+                continue
+            entry = self._map_quill_entry(item, idx) if normalize else copy.deepcopy(item)
+            eid = str(entry.get("id") or f"entry_{idx}")
+            if eid in seen_ids:
+                k = 2
+                while f"{eid}#{k}" in seen_ids:
+                    k += 1
+                eid = f"{eid}#{k}"
+                entry["id"] = eid
+            seen_ids.add(eid)
+            entries.append(entry)
+
+        wb = {
+            "name": name,
+            "description": str(data.get("description") or "").strip(),
+            "version": str(data.get("version") or "1.0").strip(),
+            "entries": entries,
+        }
+        path = os.path.join(self.worldbooks_dir, name + ".json")
+        with self._lock:
+            _save_json_atomic(path, wb)
+            self.worldbooks[name] = copy.deepcopy(wb)
+        return copy.deepcopy(wb)
+
     def delete_worldbook(self, name: str) -> bool:
         """Delete a worldbook and clean up all bindings. Thread-safe."""
         if not _validate_name(name):

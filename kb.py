@@ -724,6 +724,93 @@ class WritingResourceManager:
             rows = await cursor.fetchall()
         return [r[0] for r in rows]
 
+    async def get_all_categories(self) -> List[str]:
+        """返回全部分类（含仅包含已禁用条目的分类），供项目包导出/比对使用。"""
+        async with self.conn.execute(
+            "SELECT DISTINCT category FROM writing_resource ORDER BY category"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [r[0] for r in rows]
+
+    async def replace_category_entries(
+        self,
+        category: str,
+        entries: List[Dict[str, Any]],
+        *,
+        replace_existing: bool = False,
+    ) -> int:
+        """M11 事务化整分类写入/替换：在同一 BEGIN IMMEDIATE 事务内提交或整体回滚。"""
+        clean_cat = str(category or "").strip()
+        if not clean_cat:
+            raise ValueError("素材分类名不能为空")
+        async with self._lock:
+            try:
+                await self.conn.execute("BEGIN IMMEDIATE")
+                if replace_existing:
+                    await self.conn.execute(
+                        "DELETE FROM writing_resource WHERE category = ?",
+                        (clean_cat,),
+                    )
+                inserted = 0
+                for item in entries:
+                    if not isinstance(item, dict):
+                        continue
+                    eid = str(item.get("entry_id") or "").strip()
+                    content = str(item.get("content") or "")
+                    if not eid or not content:
+                        raise ValueError(f"素材分类「{clean_cat}」存在缺少 entry_id 或正文的条目")
+                    keywords = item.get("keywords") or []
+                    secondary = item.get("secondary_keywords") or []
+                    aliases = item.get("aliases") or []
+                    await self.conn.execute(
+                        """
+                        INSERT INTO writing_resource
+                        (category, entry_id, name, description, keywords,
+                         secondary_keywords, aliases, content, priority, is_constant,
+                         enabled, inject_position)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            clean_cat,
+                            eid,
+                            str(item.get("name") or "").strip() or eid,
+                            str(item.get("description") or "").strip() or None,
+                            json.dumps(list(keywords), ensure_ascii=False),
+                            json.dumps(list(secondary), ensure_ascii=False) if secondary else None,
+                            json.dumps(list(aliases), ensure_ascii=False) if aliases else None,
+                            content,
+                            int(item.get("priority") if item.get("priority") is not None else 5),
+                            1 if item.get("is_constant") else 0,
+                            1 if item.get("enabled", True) else 0,
+                            int(item.get("inject_position") if item.get("inject_position") is not None else 2),
+                        ),
+                    )
+                    inserted += 1
+                await self.conn.commit()
+                return inserted
+            except aiosqlite.IntegrityError as exc:
+                await self.conn.rollback()
+                raise ValueError(f"素材分类「{clean_cat}」写入发生 entry_id 唯一冲突：{exc}") from exc
+            except ValueError:
+                await self.conn.rollback()
+                raise
+            except sqlite3.Error as exc:
+                await self.conn.rollback()
+                note_storage_error("add", exc)
+                raise StorageError(
+                    f"写入素材分类「{clean_cat}」失败，已回滚本分类事务",
+                    detail=f"replace_category_entries: {exc}",
+                    context={"category": clean_cat},
+                ) from exc
+            except Exception as exc:
+                await self.conn.rollback()
+                note_storage_error("add", exc)
+                raise StorageError(
+                    f"写入素材分类「{clean_cat}」失败，已回滚本分类事务",
+                    detail=f"replace_category_entries: {exc}",
+                    context={"category": clean_cat},
+                ) from exc
+
     async def get_constant_entries(self) -> List[Dict]:
         async with self.conn.execute(
             "SELECT * FROM writing_resource WHERE enabled = 1 AND is_constant = 1 ORDER BY priority DESC"

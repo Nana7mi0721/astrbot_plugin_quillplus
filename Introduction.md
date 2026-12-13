@@ -27,7 +27,8 @@
 | **分层记忆与知识页**（v5.3.6，M6） | `quill_rag/memory_store.py` + `quill/services/memory_dedup.py` | 四类分层记忆软失效、近重复对照、时间/人物召回、角色知识页与多路检索评估 |
 | **剧情工作台**（M8） | `quill_rag/ledger_store.py` + `interfaces/narrative.py` + `quill/services/narrative.py` | 已确认事实账本、角色知悉视野、场景卡/线索/回顾、时间线与可选单发候选抽取 |
 | **可靠存读档与回放**（M10） | `quill/services/snapshot.py` + `quill_rag/snapshot_store.py` + `interfaces/snapshots.py` | 按逻辑会话（`scope_id + persona_id`）全量可变行快照、6 步可重入读档、自动备份撤销、双档 Diff 与只读章节回放（账单独立不回滚） |
-| **Web 面板** | `web_routes.py`(HTTP) + `_route_core.py`(纯逻辑) + `pages/panel/` | 配置与内容管理界面（十一个主页面；剧情工作台内置「场景与账本」「存档与回放」双子页） |
+| **RP 项目包与玩法预设**（M11） | `quill/services/project_pack.py` + `quill/services/gameplay_presets.py` + `interfaces/project_pack.py` | `.quillproj.zip` 流式落盘导出、四态冲突预览（`new/identical/conflict/missing_external`）、跨文件失败回滚、场景模板与内置玩法预设 |
+| **Web 面板** | `web_routes.py`(HTTP) + `_route_core.py`(纯逻辑) + `pages/panel/` | 配置与内容管理界面（十二个主页面；剧情工作台含双子页，项目包含玩法预设/导出/导入三子页） |
 
 与 AstrBot 原生数据的两处接入（v5.3.2，均为**只读**，不改动 AstrBot 侧数据）：
 

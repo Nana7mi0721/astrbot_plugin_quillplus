@@ -722,6 +722,16 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
         except Exception as exc:
             logger.warning("[Quill Operation] 存在待恢复操作（%s），相关会话写入前会再次恢复",type(exc).__name__)
 
+        # --- M11 项目包与玩法预设服务 ---
+        self.project_pack_service = None
+        try:
+            from .interfaces.project_pack import ProjectPackService
+            self.project_pack_service = ProjectPackService(
+                self, self.paths["data_root"] or self.paths["state_dir"]
+            )
+        except Exception as exc:
+            logger.warning("[Quill Project] 项目包服务初始化失败（%s），不影响其余功能", type(exc).__name__)
+
         # --- Web routes (AstrBot v4.26+ register_web_api 模式) ---
         rag_components = {
             'embedding': self.rag_embedding,
@@ -1158,6 +1168,17 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 logger.warning(f"[Quill] 恢复后角色卡管理器重建失败: {e}")
             # 5) RAG 组件重建
             await self._init_rag()
+            # M11：备份恢复后重置项目包与场景模板缓存，确保读到恢复后的磁盘数据
+            try:
+                from .interfaces.project_pack import ProjectPackService
+                old_proj = getattr(self, "project_pack_service", None)
+                if old_proj is not None:
+                    old_proj.cleanup_staging()
+                self.project_pack_service = ProjectPackService(
+                    self, self.paths["data_root"] or self.paths["state_dir"]
+                )
+            except Exception as e:
+                logger.warning(f"[Quill Project] 恢复后项目包服务重建失败: {e}")
             # _init_rag 内部会把局部失败降级为告警；规则库与记忆库同库，
             # 只有记忆存储、检索器与剧情账本都真正重建成功才允许解除冻结（P2-6）。
             reload_ok = bool(
@@ -1276,6 +1297,12 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 await comp.close()
             except Exception as e:
                 logger.warning(f"[Quill] RAG {name} 关闭失败: {e}")
+        proj_svc = getattr(self, "project_pack_service", None)
+        if proj_svc is not None:
+            try:
+                proj_svc.cleanup_staging()
+            except Exception as exc:
+                logger.warning("[Quill Project] 清理项目包暂存目录失败（%s）", type(exc).__name__)
         usage = getattr(self, "_usage", None)
         if usage is not None:
             try:

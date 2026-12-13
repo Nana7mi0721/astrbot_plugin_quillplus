@@ -41,6 +41,7 @@
   <link rel="stylesheet" href="css/pages/usage.css">
   <link rel="stylesheet" href="css/pages/tasks.css">
   <link rel="stylesheet" href="css/pages/groups.css">
+  <link rel="stylesheet" href="css/pages/project.css">
   <link rel="stylesheet" href="css/pages/config.css">
   <link rel="stylesheet" href="css/responsive.css">
 </head>
@@ -158,6 +159,10 @@
         <button type="button" class="sl-item" data-tab="trace" title="注入诊断（Alt+9）">
           <svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>
           <span class="sl-item-label">注入诊断</span>
+        </button>
+        <button type="button" class="sl-item" data-tab="project" title="项目包与玩法预设">
+          <svg class="icon" aria-hidden="true"><use href="#i-archive"/></svg>
+          <span class="sl-item-label">项目包</span>
         </button>
         <button type="button" class="sl-item" data-tab="config" title="配置（Alt+0）">
           <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
@@ -958,6 +963,226 @@
       </div>
     </section>
 
+    <!-- ───── 项目包与玩法预设（M11）───── -->
+    <section class="tab-pane" id="pane-project" role="region" aria-label="项目包与玩法预设">
+      <div class="page-head-bar"><div class="page-head-bar-inner">
+        <div class="page-head">
+          <h2>项目包与玩法预设</h2>
+          <span class="page-sub">可移植 RP 资源打包、四态冲突预览与开箱即用玩法组合</span>
+          <span class="grow"></span>
+          <button type="button" class="btn btn--gray" data-action="project-refresh">
+            <svg class="icon icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>刷新清单
+          </button>
+        </div>
+      </div></div>
+
+      <div class="page">
+        <div class="proj-subtabs" role="tablist" aria-label="项目包功能视图">
+          <button type="button" class="btn btn--sm btn--filled" id="projectTabPresets" role="tab" aria-selected="true" data-action="project-subtab" data-subtab="presets">玩法预设</button>
+          <button type="button" class="btn btn--sm btn--gray" id="projectTabExport" role="tab" aria-selected="false" data-action="project-subtab" data-subtab="export">导出项目包</button>
+          <button type="button" class="btn btn--sm btn--gray" id="projectTabImport" role="tab" aria-selected="false" data-action="project-subtab" data-subtab="import">导入项目包</button>
+        </div>
+
+        <!-- 子页 1：玩法预设 -->
+        <div id="projectViewPresets">
+          <div class="note mb-3"><span><b>玩法预设</b>为常见 RP 场景提供推荐模块组合：明确展示启用模块、额外模型调用估算与所需 Provider 状态，支持逐项预览勾选；绝不捆绑私有世界书或执行外部脚本。</span></div>
+          <div class="proj-preset-grid" id="projectPresetGrid">
+            <div class="fs-13 t3">加载玩法预设中…</div>
+          </div>
+        </div>
+
+        <!-- 子页 2：导出项目包 -->
+        <div id="projectViewExport" hidden>
+          <div class="note mb-3"><span><b>格式边界说明</b>：单角色卡请走「角色卡 → 导出」（CCv2/CCv3）；单会话回档走「剧情工作台 → 存档与回放」；灾难恢复走「配置 → 全量备份」。<b>项目包（.quillproj.zip）</b>仅打包勾选的可移植资产，默认不含聊天记录、群号/UMO、管理员白名单、API 密钥、Provider ID 与用量账单。</span></div>
+
+          <div class="card mb-4">
+            <div class="card-head"><h3>项目包信息</h3><span class="card-head-sub">写入根目录 project.json 清单与全文件 SHA-256 校验</span></div>
+            <div class="card-body"><div class="card-body-inner">
+              <div class="cfg-cols">
+                <div class="cfg-field">
+                  <label class="cfg-field-label" for="projExportName">项目包名称</label>
+                  <input class="field field--wide" id="projExportName" maxlength="80" placeholder="例如：暗夜侦探社设定集" value="QuillPlus项目包">
+                </div>
+                <div class="cfg-field">
+                  <label class="cfg-field-label" for="projExportDesc">简介与使用说明（可选）</label>
+                  <input class="field field--wide" id="projExportDesc" maxlength="500" placeholder="说明适用玩法、需提前准备的知识库或模型要求">
+                </div>
+              </div>
+            </div></div>
+          </div>
+
+          <div class="proj-pick-grid">
+            <div class="card">
+              <div class="card-head">
+                <h3>角色卡</h3>
+                <span class="grow"></span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="personas" data-checked="1">全选</button>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="personas" data-checked="0">清空</button>
+              </div>
+              <div class="card-body"><div class="card-body-inner"><div class="proj-pick-list" id="projExpPersonas"></div></div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>世界书</h3>
+                <span class="grow"></span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="worldbooks" data-checked="1">全选</button>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="worldbooks" data-checked="0">清空</button>
+              </div>
+              <div class="card-body"><div class="card-body-inner"><div class="proj-pick-list" id="projExpWorldbooks"></div></div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>写作素材分类与风格</h3>
+                <span class="grow"></span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="wr_categories" data-checked="1">全选</button>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="wr_categories" data-checked="0">清空</button>
+              </div>
+              <div class="card-body"><div class="card-body-inner">
+                <div class="proj-pick-list mb-2" id="projExpWrCats"></div>
+                <label class="check"><input type="checkbox" id="projExpIncludeWrPreset"><span id="projExpWrPresetLabel">附带全局写作风格预设</span></label>
+              </div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>文档分组引用</h3>
+                <span class="grow"></span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="doc_groups" data-checked="1">全选</button>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="doc_groups" data-checked="0">清空</button>
+              </div>
+              <div class="card-body"><div class="card-body-inner">
+                <div class="proj-pick-list" id="projExpDocGroups"></div>
+                <div class="hint mt-2">注意：内置知识库（kb:）与上传文档原文不可直接导出，包内仅记录分组与依赖引用。</div>
+              </div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>可移植配置模板</h3>
+                <span class="grow"></span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="config_templates" data-checked="1">全选</button>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="config_templates" data-checked="0">清空</button>
+              </div>
+              <div class="card-body"><div class="card-body-inner">
+                <div class="proj-pick-list" id="projExpConfigTpls"></div>
+                <div class="hint mt-2">自动过滤 admin_users、判定 API 密钥、各 Provider ID 与用量配置。</div>
+              </div></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>场景与目标模板</h3>
+                <span class="grow"></span>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="scene_templates" data-checked="1">全选模板</button>
+                <button type="button" class="btn btn--sm btn--gray" data-action="project-export-group" data-group="scene_templates" data-checked="0">清空</button>
+              </div>
+              <div class="card-body"><div class="card-body-inner">
+                <div class="proj-pick-list mb-3" id="projExpSceneTpls"></div>
+                <div class="fs-12 t3 mb-1">或从现有剧情场景直接剥离为模板导出：</div>
+                <div class="proj-pick-list" id="projExpM8Scenes"></div>
+              </div></div>
+            </div>
+          </div>
+
+          <div class="card mb-4">
+            <div class="card-head">
+              <h3>可选：附带脱敏剧情存档</h3>
+              <span class="card-head-sub">默认关闭；需显式勾选才纳入项目包</span>
+            </div>
+            <div class="card-body"><div class="card-body-inner">
+              <label class="check">
+                <input type="checkbox" id="projExpIncludeSnapshots">
+                <span>我了解剧情存档包含对话与记忆内容，确认脱敏导出（自动清除群号/UMO、actor_id 与宿主对话指针）</span>
+              </label>
+              <div id="projExpSnapshotsWrap" class="mt-3" hidden>
+                <div class="proj-pick-list" id="projExpSnapshots"></div>
+              </div>
+            </div></div>
+          </div>
+
+          <div class="row-wrap">
+            <button type="button" class="btn btn--filled" data-action="project-export-run">
+              <svg class="icon icon--sm" aria-hidden="true"><use href="#i-download"/></svg>导出 .quillproj.zip
+            </button>
+          </div>
+        </div>
+
+        <!-- 子页 3：导入项目包 -->
+        <div id="projectViewImport" hidden>
+          <div class="card mb-4">
+            <div class="card-head">
+              <h3>上传并预览项目包</h3>
+              <span class="card-head-sub">两阶段安全导入：先在隔离临时目录校验 SHA-256 与四态差异，确认后再落盘</span>
+            </div>
+            <div class="card-body"><div class="card-body-inner">
+              <div class="row-wrap">
+                <label class="btn btn--filled file-btn">
+                  <svg class="icon icon--sm" aria-hidden="true"><use href="#i-upload"/></svg>选择 .quillproj.zip 预览
+                  <input type="file" accept=".zip,.quillproj.zip" data-file="project-import-zip" aria-label="上传项目包预览">
+                </label>
+                <span class="fs-12 t3">预览不会改动任何本机数据；同名但内容不同时默认保留本地，绝不静默覆盖。</span>
+              </div>
+            </div></div>
+          </div>
+
+          <div id="projectPreviewPanel" hidden>
+            <div class="card mb-4">
+              <div class="card-head"><h3>项目包预览清单</h3><span class="card-head-sub">四态：新增 / 完全一致 / 冲突 / 缺失外部依赖</span></div>
+              <div class="card-body"><div class="card-body-inner">
+                <div id="projPreviewMeta" class="mb-3"></div>
+                <div id="projPreviewChips" class="proj-summary-chips"></div>
+
+                <div id="projPreviewExtWrap" class="mb-4" hidden>
+                  <div class="cfg-field-label mb-2">外部依赖与重建指引（不阻断其余资源导入）</div>
+                  <div id="projPreviewExtList"></div>
+                </div>
+
+                <div class="row-wrap mb-2">
+                  <button type="button" class="btn btn--sm btn--gray" data-action="project-import-bulk" data-mode="select-new">勾选全部新增</button>
+                  <button type="button" class="btn btn--sm btn--gray" data-action="project-import-bulk" data-mode="keep-local">冲突全部保留本地</button>
+                  <button type="button" class="btn btn--sm btn--gray" data-action="project-import-bulk" data-mode="clear">清空勾选</button>
+                </div>
+
+                <div class="table-wrap mb-3">
+                  <table class="data">
+                    <thead><tr><th style="width:36px">选</th><th style="width:110px">类型</th><th>资源名称与说明</th><th style="width:96px">状态</th><th style="width:150px">处理方式</th></tr></thead>
+                    <tbody id="projPreviewBody"></tbody>
+                  </table>
+                </div>
+
+                <div id="projImportSnapTargetWrap" class="form-group mb-3" hidden>
+                  <label class="cfg-field-label" for="projImportTargetScope">导入剧情存档的目标会话作用域（勾选存档时必填）</label>
+                  <select class="field field--wide" id="projImportTargetScope"></select>
+                </div>
+
+                <div class="row-wrap between">
+                  <label class="check">
+                    <input type="checkbox" id="projImportAtomicRollback" checked>
+                    <span>任一资源写入失败时自动逆序回滚（不留半写状态）</span>
+                  </label>
+                  <button type="button" class="btn btn--filled" data-action="project-import-apply">应用所选资源</button>
+                </div>
+              </div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>近期项目包导入日志</h3><span class="card-head-sub">跨文件写入状态与失败回滚记录</span></div>
+            <div class="card-body"><div class="card-body-inner">
+              <div class="table-wrap">
+                <table class="data">
+                  <thead><tr><th>操作 ID</th><th>项目包与结果</th><th>状态</th><th>时间</th></tr></thead>
+                  <tbody id="projOpsBody"><tr><td colspan="4" class="t3 tc">加载中…</td></tr></tbody>
+                </table>
+              </div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ───── 配置 ───── -->
     <section class="tab-pane" id="pane-config" role="region" aria-label="配置">
       <div class="page-head-bar">
@@ -1597,7 +1822,7 @@
                       <input type="file" accept=".zip" data-file="backup-restore" aria-label="恢复备份">
                     </label>
                   </div>
-                  <span class="hint">打包或恢复素材库、世界书、角色卡、记忆与文档索引等全部插件数据（zip）。恢复后自动重载 RAG 组件。</span>
+                  <span class="hint">打包或恢复素材库、世界书、角色卡、记忆与文档索引等全部插件数据（zip），仅用于整实例灾难恢复；分享设定或跨实例迁移资产请使用侧栏「项目包」。恢复后自动重载 RAG 组件。</span>
                 </div>
               </div></div>
             </div>

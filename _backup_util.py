@@ -192,8 +192,11 @@ def build_backup_zip(sources: list, buf: io.BytesIO, max_bytes: int | None = Non
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for prefix, base in pairs:
                 for root, _dirs, files in os.walk(base):
-                    # 迁移安全副本独立保留，不能作为剧情存档载荷再次套入备份。
-                    _dirs[:] = [name for name in _dirs if name != ".schema_backups"]
+                    # 迁移安全副本与 M11 项目包临时工作区独立保留，绝不套入全量备份。
+                    _dirs[:] = [
+                        name for name in _dirs
+                        if name not in (".schema_backups", ".project_staging", ".project_ops")
+                    ]
                     # 原文检查点不是旧版恢复白名单载荷；明确排除，避免生成无法恢复的zip。
                     if os.path.abspath(root) == os.path.abspath(base) and 'context_checkpoints' in _dirs:
                         _dirs.remove('context_checkpoints')
