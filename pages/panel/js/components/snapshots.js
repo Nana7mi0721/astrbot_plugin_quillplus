@@ -58,6 +58,7 @@ let latestQuota = null;
 let undoAvailable = false;
 let loadEpoch = 0;
 let replayEpoch = 0;
+let diffEpoch = 0;
 let modalEpoch = 0;
 
 function _scopeKey(scope) {
@@ -100,6 +101,7 @@ function _kindBadge(kind) {
 
 function _resetDetailPanels() {
   replayEpoch++;
+  diffEpoch++;
   _setHtml("#snapshotReplayView", `<div class="fs-13 t3">点击任意存档的「章节回放」可只读浏览当时场景、事实与对话摘要（不触发读档）。</div>`);
   _setHtml("#snapshotDiffResult", `<div class="fs-13 t3">选择两份存档后点击「对比差异」查看变量、账本、线索与记忆变化。</div>`);
 }
@@ -286,9 +288,11 @@ async function runSnapshotDiff(btn) {
     showToast("请选择两份不同的存档", "warning");
     return;
   }
+  const epoch = ++diffEpoch;
   return withBusy(btn, "对比中…", async () => {
     try {
       const diff = await api(`/snapshots/diff?from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}`);
+      if (epoch !== diffEpoch) return;
       const d = diff?.counts_delta || {};
       const fmtDelta = n => (Number(n) > 0 ? `+${n}` : String(Number(n) || 0));
       const varsHtml = (diff.session_vars || []).length
@@ -319,6 +323,7 @@ async function runSnapshotDiff(btn) {
           + `</div>`
       );
     } catch (err) {
+      if (epoch !== diffEpoch) return;
       _setHtml("#snapshotDiffResult", `<div class="fs-13 t-danger">对比失败：${esc(err.message)}</div>`);
       showToast(`对比失败：${err.message}`, "error");
     }
@@ -360,7 +365,7 @@ async function openSnapshotLoadWizard(el) {
       scope_id: scopeSnap.scope_id,
       persona_id: scopeSnap.persona_id,
     });
-    if (epoch !== modalEpoch || !_isModalOpen()) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
     S._modalState = {
       type: "snapshot-load",
       snapshot_id: id,
@@ -372,7 +377,7 @@ async function openSnapshotLoadWizard(el) {
     $("#modalSaveBtn").textContent = "确认读档";
     $("#modalSaveBtn").hidden = false;
   } catch (err) {
-    if (epoch !== modalEpoch || !_isModalOpen()) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
     $("#modalBody").innerHTML = `<div class="fs-13 t-danger">生成预览失败：${esc(err.message)}</div>`;
     showToast(`读档预览失败：${err.message}`, "error");
   }
@@ -393,7 +398,7 @@ async function openSnapshotUndoWizard() {
       persona_id: scopeSnap.persona_id,
       preview: true,
     });
-    if (epoch !== modalEpoch || !_isModalOpen()) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
     S._modalState = {
       type: "snapshot-undo",
       scope_id: scopeSnap.scope_id,
@@ -404,7 +409,7 @@ async function openSnapshotUndoWizard() {
     $("#modalSaveBtn").textContent = "确认撤销读档";
     $("#modalSaveBtn").hidden = false;
   } catch (err) {
-    if (epoch !== modalEpoch || !_isModalOpen()) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
     $("#modalBody").innerHTML = `<div class="fs-13 t-danger">无法预览撤销读档：${esc(err.message)}</div>`;
     showToast(`撤销预览失败：${err.message}`, "error");
   }
@@ -416,10 +421,12 @@ async function confirmSnapshotModal(onReloadWorkspace) {
   const btn = $("#modalSaveBtn");
   const busyText = st.type === "snapshot-create" ? "创建中…"
     : st.type === "snapshot-load" ? "读档中…" : "撤销中…";
-  return withBusy(btn, busyText, async () => {
-    if (st.type === "snapshot-create") {
-      const title = ($("#snapCreateTitle")?.value || "").trim();
-      const note = ($("#snapCreateNote")?.value || "").trim();
+  // P2：withBusy 仅包裹网络请求，待其 finally 恢复按钮后再执行 closeModal()，
+  // 避免 withBusy 的 el.innerHTML = orig 覆写 closeModal() 复位后的「保存」文案。
+  if (st.type === "snapshot-create") {
+    const title = ($("#snapCreateTitle")?.value || "").trim();
+    const note = ($("#snapCreateNote")?.value || "").trim();
+    const ok = await withBusy(btn, busyText, async () => {
       try {
         await apiPost("/snapshots/create", {
           scope_id: st.scope.scope_id,
@@ -427,15 +434,21 @@ async function confirmSnapshotModal(onReloadWorkspace) {
           title,
           note,
         });
-        closeModal();
-        showToast("存档已创建（SHA-256 校验通过）", "success");
-        await loadSnapshots(currentScope);
+        return true;
       } catch (err) {
         showToast(`创建存档失败：${err.message}`, "error");
+        return false;
       }
-      return;
+    });
+    if (ok) {
+      closeModal();
+      showToast("存档已创建（SHA-256 校验通过）", "success");
+      await loadSnapshots(currentScope);
     }
-    if (st.type === "snapshot-load") {
+    return;
+  }
+  if (st.type === "snapshot-load") {
+    const ok = await withBusy(btn, busyText, async () => {
       try {
         await apiPost("/snapshots/load", {
           snapshot_id: st.snapshot_id,
@@ -444,16 +457,22 @@ async function confirmSnapshotModal(onReloadWorkspace) {
           expected_revision: st.expected_revision,
           confirm: true,
         });
-        closeModal();
-        showToast("读档已完成，已保留读档前自动撤销备份", "success");
-        if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
-        else await loadSnapshots(currentScope);
+        return true;
       } catch (err) {
         showToast(`读档失败：${err.message}`, "error");
+        return false;
       }
-      return;
+    });
+    if (ok) {
+      closeModal();
+      showToast("读档已完成，已保留读档前自动撤销备份", "success");
+      if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
+      else await loadSnapshots(currentScope);
     }
-    if (st.type === "snapshot-undo") {
+    return;
+  }
+  if (st.type === "snapshot-undo") {
+    const ok = await withBusy(btn, busyText, async () => {
       try {
         await apiPost("/snapshots/undo-load", {
           scope_id: st.scope_id,
@@ -461,15 +480,19 @@ async function confirmSnapshotModal(onReloadWorkspace) {
           expected_revision: st.expected_revision,
           confirm: true,
         });
-        closeModal();
-        showToast("已撤销上次读档并恢复读档前全部数据", "success");
-        if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
-        else await loadSnapshots(currentScope);
+        return true;
       } catch (err) {
         showToast(`撤销读档失败：${err.message}`, "error");
+        return false;
       }
+    });
+    if (ok) {
+      closeModal();
+      showToast("已撤销上次读档并恢复读档前全部数据", "success");
+      if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
+      else await loadSnapshots(currentScope);
     }
-  });
+  }
 }
 
 function deleteSnapshot(el) {

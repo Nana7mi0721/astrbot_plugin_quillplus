@@ -614,28 +614,29 @@ class SnapshotService:
 
         session_id = memory_session_key(t_scope, t_persona)
         from .operations import session_lock
-        # P0-1：与 operations.recover_operations/retry_operation 共用同一把按 session_id 索引的锁。
-        async with session_lock(session_id):
-            # P1-1：会话组读档挂起屏障前短持 admin_lock 执行 guard_idle 与修订号校验。
-            shared_scopes = getattr(self.plugin, "shared_scopes", None) if is_group else None
-            if is_group and shared_scopes is not None and hasattr(shared_scopes, "admin_lock"):
-                async with shared_scopes.admin_lock:
-                    if hasattr(shared_scopes, "guard_idle"):
-                        shared_scopes.guard_idle(t_scope)
-                    cur_rev = self._group_revision(t_scope)
-                    if int(expected_revision) != cur_rev:
-                        raise ValueError("会话组已变更，请重新预览读档影响范围后再确认")
-                    if not acquire_scope_barrier(t_scope):
-                        raise ValueError("当前会话正在执行读档，请稍候")
-            else:
-                if is_group:
-                    cur_rev = self._group_revision(t_scope)
-                    if int(expected_revision) != cur_rev:
-                        raise ValueError("会话组已变更，请重新预览读档影响范围后再确认")
+        # P0 锁序防死锁：先短持 shared_scopes.admin_lock 完成 guard_idle + 修订号校验 + 挂起读档屏障，
+        # 立即释放 admin_lock 后再获取 session_lock，彻底解除与 run_scope_operation 的 AB-BA 嵌套死锁。
+        shared_scopes = getattr(self.plugin, "shared_scopes", None) if is_group else None
+        if is_group and shared_scopes is not None and hasattr(shared_scopes, "admin_lock"):
+            async with shared_scopes.admin_lock:
+                if hasattr(shared_scopes, "guard_idle"):
+                    shared_scopes.guard_idle(t_scope)
+                cur_rev = self._group_revision(t_scope)
+                if int(expected_revision) != cur_rev:
+                    raise ValueError("会话组已变更，请重新预览读档影响范围后再确认")
                 if not acquire_scope_barrier(t_scope):
                     raise ValueError("当前会话正在执行读档，请稍候")
+        else:
+            if is_group:
+                cur_rev = self._group_revision(t_scope)
+                if int(expected_revision) != cur_rev:
+                    raise ValueError("会话组已变更，请重新预览读档影响范围后再确认")
+            if not acquire_scope_barrier(t_scope):
+                raise ValueError("当前会话正在执行读档，请稍候")
 
-            try:
+        try:
+            # P0-1：与 operations.recover_operations/retry_operation 共用同一把按 session_id 索引的锁。
+            async with session_lock(session_id):
                 # Step 2: 排空在途后台任务
                 await self._drain_scope_tasks(t_scope, t_persona, timeout=15.0)
 
@@ -684,8 +685,8 @@ class SnapshotService:
                 except Exception as exc:
                     await mem_store.fail_operation(op_id, exc)
                     raise
-            finally:
-                release_scope_barrier(t_scope)
+        finally:
+            release_scope_barrier(t_scope)
 
     async def undo_load(
         self,

@@ -132,11 +132,16 @@ async def retry_operation(plugin, operation_id: str) -> dict:
 
 async def run_scope_operation(plugin, kind, scope_id, persona_id, *, origin_umo=None, expected_revision=None):
     from ..quill.services.scope import current_turn
+    from .request_guard import is_scope_blocked
     physical=origin_umo or scope_id
     scope_id=plugin.state_manager.role_scope(scope_id)
+    if is_scope_blocked(scope_id):
+        raise ValueError('当前会话正在执行读档，请稍候')
     grouped=scope_id in plugin.scope_resolver.groups
     if grouped:
         async with plugin.shared_scopes.admin_lock:
+            if is_scope_blocked(scope_id):
+                raise ValueError('当前会话正在执行读档，请稍候')
             plugin.shared_scopes.guard_idle(scope_id)
             turn=current_turn()
             revision = turn.scope_revision if turn else expected_revision
