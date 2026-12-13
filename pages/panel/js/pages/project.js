@@ -8,7 +8,7 @@ import { loadRAG, loadRAGModelInfo } from "./rag.js";
 import { loadWB } from "./worldbook.js";
 import { loadWR } from "./writing.js";
 import { S } from "../state.js";
-import { $, $$, b64ToBlob, downloadBlob, esc, fmtTime, withBusy } from "../utils.js";
+import { $, $$, b64ToBlob, downloadBlob, esc, fileToB64, fmtTime, withBusy } from "../utils.js";
 
 export {
   applyProjectImport,
@@ -58,14 +58,18 @@ const OP_STATUS_LABELS = Object.freeze({
   running: ["badge--off", "进行中"],
 });
 
+const MAX_PROJECT_ZIP_BYTES = 64 * 1024 * 1024;
+
 let activeSubtab = "presets";
 let catalogData = null;
 let previewReport = null;
 let loadEpoch = 0;
+let opsEpoch = 0;
 let modalEpoch = 0;
 
 function _isModalOpen() {
-  return !!$("#scrim")?.classList.contains("is-open");
+  const scrim = $("#scrim");
+  return !!(scrim && scrim.classList.contains("is-open") && !scrim.classList.contains("is-closing"));
 }
 
 function _formatBytes(bytes) {
@@ -114,6 +118,7 @@ function switchProjectSubtab(elOrTab) {
 
 async function loadProjectPage(btn) {
   const epoch = ++loadEpoch;
+  const curOpsEpoch = ++opsEpoch;
   const run = async () => {
     try {
       const [catRes, opsRes] = await Promise.all([
@@ -124,8 +129,10 @@ async function loadProjectPage(btn) {
       catalogData = (catRes && catRes.data) || catRes || {};
       _renderPresets(catalogData.gameplay_presets || []);
       _renderExportCatalog(catalogData);
-      const ops = (opsRes && ((opsRes.data && opsRes.data.items) || opsRes.items)) || [];
-      _renderOperations(ops);
+      if (curOpsEpoch === opsEpoch) {
+        const ops = (opsRes && ((opsRes.data && opsRes.data.items) || opsRes.items)) || [];
+        _renderOperations(ops);
+      }
     } catch (e) {
       if (epoch !== loadEpoch) return;
       showToast("加载项目包数据失败：" + e.message);
@@ -188,7 +195,8 @@ async function openPresetPreviewModal(el) {
   const presetId = el?.dataset?.id || "";
   if (!presetId) return;
   const epoch = ++modalEpoch;
-  S._modalState = { type: "project-preset-apply", presetId, preview: null };
+  const modalState = { type: "project-preset-apply", presetId, preview: null };
+  S._modalState = modalState;
   $("#modalTitle").textContent = "玩法预设 · 逐项预览";
   $("#modalBody").innerHTML = '<div class="fs-13 t3">正在比对本机配置与 Provider 状态…</div>';
   const saveBtn = $("#modalSaveBtn");
@@ -201,9 +209,9 @@ async function openPresetPreviewModal(el) {
 
   try {
     const res = await apiPost("/project/presets/preview", { preset_id: presetId });
-    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState?.type !== "project-preset-apply") return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== modalState) return;
     const data = (res && res.data) || res || {};
-    S._modalState.preview = data;
+    modalState.preview = data;
     const preset = data.preset || {};
     $("#modalTitle").textContent = `玩法预设：${preset.name || presetId}`;
 
@@ -240,11 +248,23 @@ async function openPresetPreviewModal(el) {
           <span>切换全局写作风格预设：<code>${esc(wr.current || "未启用")}</code> → <code>${esc(wr.target)}</code>${wr.changed ? "" : "（已一致）"}</span></label>`
       : "";
 
+    // P2-8：区分模板 conflict / identical / new，冲突时显式警告并尊重 default_selected（冲突默认不勾）。
     const tpl = data.scene_template;
-    const tplHtml = tpl && tpl.template
-      ? `<label class="check mt-2"><input type="checkbox" id="projPresetApplyTpl" ${tpl.default_selected ? "checked" : ""}>
-          <span>同时写入起步场景模板「${esc(tpl.template.title)}」${tpl.exists ? "（本机已存在同名模板，勾选将更新）" : "（新建模板，可在剧情工作台新建场景时选用）"}</span></label>`
-      : "";
+    let tplHtml = "";
+    if (tpl && tpl.template) {
+      const tplStatus = tpl.status || (tpl.exists ? "identical" : "new");
+      let tplBadge = '<span class="badge badge--green">新建</span>';
+      let tplDesc = "（新建模板，可在剧情工作台新建场景时选用）";
+      if (tplStatus === "conflict") {
+        tplBadge = '<span class="badge badge--orange">内容冲突</span>';
+        tplDesc = '<span class="fs-11" style="color:var(--orange-text)">（本机已有同名模板且内容不同，勾选将覆盖本地修改）</span>';
+      } else if (tplStatus === "identical") {
+        tplBadge = '<span class="badge badge--off">已一致</span>';
+        tplDesc = '<span class="t3">（本机已存在相同模板，勾选将保持原样写入）</span>';
+      }
+      tplHtml = `<label class="check mt-2"><input type="checkbox" id="projPresetApplyTpl" ${tpl.default_selected ? "checked" : ""}>
+          <span>同时写入起步场景模板「${esc(tpl.template.title)}」 ${tplBadge} ${tplDesc}</span></label>`;
+    }
 
     $("#modalBody").innerHTML = `
       <div class="note mb-3"><span>${esc(preset.tagline || "")} · <b>${esc(preset.extra_calls_summary || "")}</b>（绝不覆盖角色卡或私有世界书）</span></div>
@@ -262,7 +282,7 @@ async function openPresetPreviewModal(el) {
       </div>`;
     if (saveBtn) saveBtn.disabled = false;
   } catch (e) {
-    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState?.type !== "project-preset-apply") return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== modalState) return;
     $("#modalBody").innerHTML = `<div class="note note--danger">加载预览失败：${esc(e.message)}</div>`;
   }
 }
@@ -297,7 +317,8 @@ async function confirmProjectModal() {
     showErrorDetail("应用玩法预设失败", failedErr.message);
     return;
   }
-  closeModal();
+  // P3-4：仅当前模态仍为本次提交令牌时关闭，避免在途期间已切开的新弹窗被误关。
+  if (S._modalState === st) closeModal();
   const data = (appliedRes && appliedRes.data) || appliedRes || {};
   showToast(data.message || "玩法预设已应用", "success");
   await Promise.all([loadGlobalSettings(), loadProjectPage()]);
@@ -522,28 +543,27 @@ async function exportProjectPack(btn) {
 
 /* ── 3. 导入项目包（Preview → Apply）───────────────────────────────── */
 
-function _arrayBufToBase64(buf) {
-  const bytes = new Uint8Array(buf);
-  let bin = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(bin);
-}
-
 async function previewProjectZip(input) {
   const file = input?.files && input.files[0];
   if (!file) return;
   const fileName = String(file.name || "pack.quillproj.zip");
   input.value = "";
+  // P2-9：读取文件内容前先按 64 MB 上限预检，防止超大包在沙箱 iframe 内 Base64 转换时卡死。
+  if (Number(file.size) > MAX_PROJECT_ZIP_BYTES) {
+    previewReport = null;
+    _renderPreviewReport(null);
+    showErrorDetail(
+      "项目包过大",
+      `文件「${fileName}」大小为 ${_formatBytes(file.size)}，超过 64 MB 上限，无法预览或导入。`
+    );
+    return;
+  }
   const btn = input.closest(".file-btn");
   input.disabled = true;
   try {
     await withBusy(btn, "解析预览中…", async () => {
       try {
-        const buf = await file.arrayBuffer();
-        const b64 = _arrayBufToBase64(buf);
+        const b64 = await fileToB64(file);
         const res = await apiPost("/project/preview", { b64_data: b64, filename: fileName });
         previewReport = (res && res.data) || res || null;
         _renderPreviewReport(previewReport);
@@ -638,6 +658,13 @@ function _renderPreviewReport(report) {
             ${noCopy ? "" : '<option value="copy">另存为副本</option>'}
           </select>`;
         }
+        // P2-6：文档分组导入若会从其他本地分组重分配文档成员，渲染醒目但不刺眼的橙色提示行。
+        const reassigned = (item.kind === "doc_group" && Array.isArray(item.reassigned_sources))
+          ? item.reassigned_sources.filter(r => r && r.source)
+          : [];
+        const reassignedHtml = reassigned.length
+          ? `<div class="fs-11" style="color:var(--orange-text)">跨组重分配：导入将把 ${reassigned.map(r => `「${esc(r.source)}」（原属「${esc(r.from_group || "其他分组")}」）`).join("、")} 移出原本地分组</div>`
+          : "";
         return `<tr data-proj-item-key="${esc(item.key)}" data-proj-status="${esc(item.status)}" data-proj-local-sha="${esc(item.local_sha256 || "")}">
           <td><input type="checkbox" class="proj-imp-cb" data-proj-key="${esc(item.key)}" ${item.default_selected ? "checked" : ""} ${isIdentical ? "disabled" : ""}></td>
           <td><span class="badge badge--off">${esc(KIND_LABELS[item.kind] || item.kind)}</span></td>
@@ -645,6 +672,7 @@ function _renderPreviewReport(report) {
             <div><strong>${esc(item.name)}</strong></div>
             <div class="fs-12 t3">${esc(item.summary || "")}</div>
             ${item.conflict_reason ? `<div class="fs-11" style="color:var(--red-text)">${esc(item.conflict_reason)}</div>` : ""}
+            ${reassignedHtml}
           </td>
           <td><span class="badge ${bCls}">${esc(bLabel)}</span></td>
           <td>${actionCell}</td>
@@ -770,8 +798,10 @@ async function applyProjectImport(btn) {
 }
 
 async function _loadOperations() {
+  const epoch = ++opsEpoch;
   try {
     const res = await api("/project/operations");
+    if (epoch !== opsEpoch) return;
     const items = (res && ((res.data && res.data.items) || res.items)) || [];
     _renderOperations(items);
   } catch (_) {}

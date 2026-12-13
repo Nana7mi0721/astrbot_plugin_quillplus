@@ -354,7 +354,9 @@ async function openSnapshotLoadWizard(el) {
   if (!id || !currentScope?.scope_id) return;
   const epoch = ++modalEpoch;
   const scopeSnap = { scope_id: currentScope.scope_id, persona_id: currentScope.persona_id || "" };
-  S._modalState = null;
+  // P2-3：以独立占位对象标记加载态并按引用比对，防止 writing.js 等仅设 S._modalMode 且置空 S._modalState 的弹窗被晚到响应覆盖。
+  const pendingState = { type: "snapshot-load-loading" };
+  S._modalState = pendingState;
   $("#modalTitle").textContent = "读档影响预览";
   $("#modalBody").innerHTML = '<div class="fs-13 t3">正在计算当前运行态与目标存档的差异…</div>';
   $("#modalSaveBtn").hidden = true;
@@ -365,7 +367,7 @@ async function openSnapshotLoadWizard(el) {
       scope_id: scopeSnap.scope_id,
       persona_id: scopeSnap.persona_id,
     });
-    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== pendingState) return;
     S._modalState = {
       type: "snapshot-load",
       snapshot_id: id,
@@ -377,7 +379,7 @@ async function openSnapshotLoadWizard(el) {
     $("#modalSaveBtn").textContent = "确认读档";
     $("#modalSaveBtn").hidden = false;
   } catch (err) {
-    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== pendingState) return;
     $("#modalBody").innerHTML = `<div class="fs-13 t-danger">生成预览失败：${esc(err.message)}</div>`;
     showToast(`读档预览失败：${err.message}`, "error");
   }
@@ -387,7 +389,9 @@ async function openSnapshotUndoWizard() {
   if (!currentScope?.scope_id) return;
   const epoch = ++modalEpoch;
   const scopeSnap = { scope_id: currentScope.scope_id, persona_id: currentScope.persona_id || "" };
-  S._modalState = null;
+  // P2-3：同 openSnapshotLoadWizard，使用独立占位令牌按对象引用比对，拦截跨模块弹窗竞态。
+  const pendingState = { type: "snapshot-undo-loading" };
+  S._modalState = pendingState;
   $("#modalTitle").textContent = "撤销上次读档预览";
   $("#modalBody").innerHTML = '<div class="fs-13 t3">正在读取读档前自动备份…</div>';
   $("#modalSaveBtn").hidden = true;
@@ -398,7 +402,7 @@ async function openSnapshotUndoWizard() {
       persona_id: scopeSnap.persona_id,
       preview: true,
     });
-    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== pendingState) return;
     S._modalState = {
       type: "snapshot-undo",
       scope_id: scopeSnap.scope_id,
@@ -409,7 +413,7 @@ async function openSnapshotUndoWizard() {
     $("#modalSaveBtn").textContent = "确认撤销读档";
     $("#modalSaveBtn").hidden = false;
   } catch (err) {
-    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== null) return;
+    if (epoch !== modalEpoch || !_isModalOpen() || S._modalState !== pendingState) return;
     $("#modalBody").innerHTML = `<div class="fs-13 t-danger">无法预览撤销读档：${esc(err.message)}</div>`;
     showToast(`撤销预览失败：${err.message}`, "error");
   }
@@ -417,7 +421,8 @@ async function openSnapshotUndoWizard() {
 
 async function confirmSnapshotModal(onReloadWorkspace) {
   const st = S._modalState;
-  if (!st) return;
+  // P2-3：忽略 snapshot-load-loading / snapshot-undo-loading 等预览加载占位态，仅响应可提交态。
+  if (!st || !["snapshot-create", "snapshot-load", "snapshot-undo"].includes(st.type)) return;
   const btn = $("#modalSaveBtn");
   const busyText = st.type === "snapshot-create" ? "创建中…"
     : st.type === "snapshot-load" ? "读档中…" : "撤销中…";

@@ -62,6 +62,7 @@ from ..quill.services.project_pack import (
     remap_snapshot_for_target,
     sanitize_snapshot_for_pack,
     utc_now_iso,
+    validate_portable_config_value,
     write_project_zip_file,
 )
 from ..quill.services.scope import memory_session_key
@@ -512,7 +513,8 @@ class ProjectPackService:
                     if avatar_bytes:
                         ext = os.path.splitext(fname)[1].lower() or ".png"
                         safe_stem = sanitize_name(pid, fallback=f"avatar_{idx}", max_length=48)
-                        avatar_arc = f"assets/avatars/{safe_stem}{ext}"
+                        # P3-3：加序号前缀防止相近 persona ID 经 sanitize_name 规范化后头像文件名碰撞。
+                        avatar_arc = f"assets/avatars/{idx:03d}_{safe_stem}{ext}"
                         files[avatar_arc] = avatar_bytes
                 avatar_sha = bytes_sha256(avatar_bytes) if avatar_bytes else ""
                 norm = normalize_persona_for_pack(persona, avatar_sha256=avatar_sha)
@@ -944,7 +946,8 @@ class ProjectPackService:
             report["target_scopes"] = await self._list_target_scopes()
             return report
         finally:
-            shutil.rmtree(tmp_root, ignore_errors=True)
+            # P3-1：临时目录清理移入工作线程，避免大目录同步阻塞事件循环。
+            await asyncio.to_thread(shutil.rmtree, tmp_root, True)
 
     # ── 跨文件操作日志与失败回滚应用 ────────────────────────────────────────
 
@@ -1005,7 +1008,7 @@ class ProjectPackService:
                 zip_path = tmp_root / "apply.zip"
                 await asyncio.to_thread(zip_path.write_bytes, raw_bytes)
             else:
-                zip_path = self._resolve_staged_zip(preview_id)
+                zip_path = await asyncio.to_thread(self._resolve_staged_zip, preview_id)
                 staged_dir_to_clean = zip_path.parent
 
             extract_dir = tmp_root / "extracted"
@@ -1111,15 +1114,23 @@ class ProjectPackService:
             undo_stack: list[tuple[str, Any]] = []
             post_commit_cleanup: list[Any] = []
             applied_records: list[dict[str, Any]] = []
+            # P2-7：记录同包导入角色卡 ID 重映射（copy 生成新 ID 或 overwrite 命中异 ID 本机卡），
+            # 供后续同包存档重绑定目标 persona_id。
+            persona_id_remap: dict[str, str] = {}
 
             try:
                 for item, action in plan:
                     kind = item["kind"]
                     key = item["key"]
                     if kind == "persona":
+                        pack_entry = persona_by_key[key]
+                        old_pid = str(item.get("id") or pack_entry["data"].get("id") or "").strip()
                         rec = await self._apply_persona(
-                            persona_by_key[key], item, action, undo_stack, post_commit_cleanup
+                            pack_entry, item, action, undo_stack, post_commit_cleanup
                         )
+                        new_pid = str(rec.get("id") or "").strip()
+                        if old_pid and new_pid and new_pid != old_pid:
+                            persona_id_remap[old_pid] = new_pid
                     elif kind == "worldbook":
                         rec = await self._apply_worldbook(wb_by_key[key], item, action, undo_stack)
                     elif kind == "wr_category":
@@ -1137,6 +1148,7 @@ class ProjectPackService:
                             snap_by_key[key],
                             target_scope_id=str(target_scope_id).strip(),
                             undo_stack=undo_stack,
+                            persona_id_remap=persona_id_remap,
                         )
                     else:
                         continue
@@ -1179,7 +1191,8 @@ class ProjectPackService:
                 raise StorageError(f"项目包应用失败并已自动回滚：{exc}") from exc
 
             if staged_dir_to_clean is not None and staged_dir_to_clean.is_dir():
-                shutil.rmtree(staged_dir_to_clean, ignore_errors=True)
+                # P3-1：暂存目录清理移入工作线程。
+                await asyncio.to_thread(shutil.rmtree, staged_dir_to_clean, True)
 
             return {
                 "operation_id": op_id,
@@ -1191,7 +1204,7 @@ class ProjectPackService:
                 "message": f"项目包应用完成：已写入 {len(applied_records)} 项资源",
             }
         finally:
-            shutil.rmtree(tmp_root, ignore_errors=True)
+            await asyncio.to_thread(shutil.rmtree, tmp_root, True)
 
     # ── 单类资源写入 + 补偿回滚闭包 ─────────────────────────────────────────
 
@@ -1409,7 +1422,12 @@ class ProjectPackService:
     ) -> dict[str, Any]:
         prev_snap = await self.scene_templates.snapshot()
         tpl = copy.deepcopy(tpl_data)
-        if action == "copy":
+        if action == "overwrite":
+            # P2-5：同名不同 ID 冲突覆盖时复用本机 template_id 原地更新，不新增重复同名模板。
+            matched_local_id = str(preview_item.get("matched_local_id") or "").strip()
+            if matched_local_id:
+                tpl["template_id"] = matched_local_id
+        elif action == "copy":
             existing_titles = {str(v.get("title") or "") for v in prev_snap.values()}
             tpl["template_id"] = f"tpl_{uuid4().hex[:10]}"
             tpl["title"] = make_unique_copy_name(tpl["title"], existing_titles, suffix="_副本")
@@ -1421,21 +1439,83 @@ class ProjectPackService:
         undo_stack.append((f"回滚场景模板:{saved['template_id']}", _undo_tpl))
         return {"kind": "scene_template", "action": action, "id": saved["template_id"], "name": saved["title"]}
 
+    def _sync_runtime_config_components(self) -> None:
+        """P3-2：同步构造期快照到运行期组件（与 main.py::save_plugin_configs 热更新分支保持一致）。"""
+        plugin = self.plugin
+        cfg = getattr(plugin, "config", None)
+        if cfg is None:
+            return
+        retriever = getattr(plugin, "rag_retriever", None)
+        if retriever is not None:
+            if hasattr(cfg, "rag_top_k"):
+                retriever.top_k = cfg.rag_top_k
+            if hasattr(cfg, "rag_enable_memory"):
+                retriever.enable_memory = bool(
+                    cfg.rag_enable_memory
+                    and getattr(plugin, "rag_memory_store", None) is not None
+                )
+            retriever.config = cfg
+
+        wb_mgr = getattr(plugin, "wb_manager", None)
+        if wb_mgr is not None:
+            if hasattr(cfg, "worldbook_recursion_enabled"):
+                wb_mgr.recursion_enabled = cfg.worldbook_recursion_enabled
+            if hasattr(cfg, "worldbook_recursion_max_steps"):
+                wb_mgr.recursion_max_steps = cfg.worldbook_recursion_max_steps
+            if hasattr(cfg, "worldbook_recursion_max_tokens"):
+                wb_mgr.recursion_max_tokens = cfg.worldbook_recursion_max_tokens
+
+        reranker = getattr(plugin, "rag_reranker", None)
+        if reranker is not None:
+            if hasattr(cfg, "rag_rerank_provider_id"):
+                reranker.rerank_provider_id = cfg.rag_rerank_provider_id
+            if hasattr(cfg, "rag_llm_provider_id"):
+                reranker.fallback_llm_id = cfg.rag_llm_provider_id
+
+        summarizer = getattr(plugin, "rag_summarizer", None)
+        if summarizer is not None and hasattr(cfg, "rag_llm_provider_id"):
+            summarizer.provider_id = cfg.rag_llm_provider_id
+
+        embedding = getattr(plugin, "rag_embedding", None)
+        if embedding is not None and hasattr(cfg, "rag_enable_local_embedding"):
+            embedding.enable_local = cfg.rag_enable_local_embedding
+
+        wr_mgr = getattr(plugin, "wr_manager", None)
+        if wr_mgr is not None and hasattr(cfg, "wr_dedup_limit"):
+            wr_mgr.category_dedup_limit = cfg.wr_dedup_limit
+
+        kb_src = getattr(plugin, "rag_kb_source", None)
+        if kb_src is not None:
+            if hasattr(cfg, "rag_astrbot_kb_enabled"):
+                kb_src.enabled = cfg.rag_astrbot_kb_enabled
+            if hasattr(cfg, "rag_top_k"):
+                kb_src.top_k = cfg.rag_top_k
+
     async def _apply_portable_config(
         self,
         portable_cfg: dict[str, dict[str, Any]],
         undo_stack: list[tuple[str, Any]],
     ) -> dict[str, Any]:
+        if not isinstance(portable_cfg, dict):
+            return {"kind": "portable_config", "action": "noop", "updated_keys": 0}
         updates: list[dict[str, Any]] = []
         raw_before = self._raw_config()
         rollback_updates: list[dict[str, Any]] = []
         created_keys: list[tuple[str, str]] = []
         for group, grp_dict in sorted(portable_cfg.items()):
+            if not isinstance(grp_dict, dict):
+                continue
             for key, value in sorted(grp_dict.items()):
                 pair = (group, key)
                 if pair in FORBIDDEN_CONFIG_KEYS or pair not in PORTABLE_CONFIG_KEYS:
                     continue
-                for validator in (validate_usage_setting, validate_narrative_setting, validate_snapshot_setting):
+                # P1-2：宿主侧与服务层双层校验所有可移植配置键类型与边界。
+                for validator in (
+                    validate_portable_config_value,
+                    validate_usage_setting,
+                    validate_narrative_setting,
+                    validate_snapshot_setting,
+                ):
                     err = validator(group, key, value)
                     if err:
                         raise ValueError(f"可移植配置校验失败 ({group}.{key}): {err}")
@@ -1458,16 +1538,25 @@ class ProjectPackService:
                     if isinstance(raw_live.get(g), dict):
                         raw_live[g].pop(k, None)
             if rollback_updates:
-                self.plugin.save_plugin_configs(rollback_updates)
+                ok_rb, msg_rb = self.plugin.save_plugin_configs(rollback_updates)
+                if not ok_rb:
+                    raise StorageError(f"回滚可移植配置失败：{msg_rb}")
+                self._sync_runtime_config_components()
             elif created_keys:
                 from ..config import QuillConfig
                 if isinstance(raw_live, dict):
                     self.plugin.config = QuillConfig(raw_live)
                     if hasattr(self.plugin, "_refresh_routes_refs"):
                         self.plugin._refresh_routes_refs()
+                    # P3-2：仅回滚新增键时同样执行运行期组件热更新同步，防组件滞留脏值。
+                    self._sync_runtime_config_components()
                     saver = getattr(raw_live, "save_config", None)
+                    ctx = getattr(self.plugin, "context", None)
+                    ctx_saver = getattr(ctx, "save_config", None) if ctx is not None else None
                     if callable(saver):
                         saver()
+                    elif callable(ctx_saver):
+                        ctx_saver()
 
         undo_stack.append(("回滚可移植配置", _undo_cfg))
         return {"kind": "portable_config", "action": "overwrite", "updated_keys": len(updates)}
@@ -1478,6 +1567,7 @@ class ProjectPackService:
         *,
         target_scope_id: str,
         undo_stack: list[tuple[str, Any]],
+        persona_id_remap: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         snap_store = getattr(self.plugin, "snapshot_store", None)
         snap_service = getattr(self.plugin, "snapshot_service", None)
@@ -1486,12 +1576,16 @@ class ProjectPackService:
         scope_id = str(target_scope_id or "").strip()
         if not scope_id:
             raise ValueError("导入剧情存档必须指定目标会话作用域")
-        persona_id = str(snap_entry.get("persona_id") or "").strip()
+        # P2-7：同包导入角色卡发生 copy / 异 ID overwrite 时，将存档绑定重映射到目标 persona_id。
+        raw_persona_id = str(snap_entry.get("persona_id") or "").strip()
+        persona_id = (persona_id_remap or {}).get(raw_persona_id, raw_persona_id)
         session_id = memory_session_key(scope_id, persona_id)
         scope_rev = 0
+        is_group = False
         resolver = getattr(self.plugin, "scope_resolver", None)
         grp = (getattr(resolver, "groups", None) or {}).get(scope_id)
         if isinstance(grp, dict):
+            is_group = True
             scope_rev = int(grp.get("revision", 0) or 0)
         remapped = remap_snapshot_for_target(
             snap_entry,
@@ -1499,6 +1593,7 @@ class ProjectPackService:
             target_persona_id=persona_id,
             target_session_id=session_id,
             target_scope_revision=scope_rev,
+            target_is_group=is_group,
         )
         quota_kwargs = snap_service._quota_kwargs() if snap_service is not None else {}
         saved_meta = await snap_store.save_snapshot(remapped, **quota_kwargs)
@@ -1531,13 +1626,17 @@ class ProjectPackService:
         wr_mgr = getattr(self.plugin, "wr_manager", None)
         preset_store = getattr(wr_mgr, "presets", None) if wr_mgr is not None else None
         cur_wr_preset = str(getattr(preset_store, "global_preset", "") or "") if preset_store else ""
-        existing_tpl_ids = {t["template_id"] for t in await self.scene_templates.list_templates()}
+        # P2-8：传入本机场景模板规范内容哈希，区分同 ID 一致与用户修改冲突。
+        existing_tpls = {
+            t["template_id"]: canonical_sha256(t)
+            for t in await self.scene_templates.list_templates()
+        }
         return build_gameplay_preset_preview(
             preset_id,
             raw_config=self._raw_config(),
             current_wr_preset=cur_wr_preset,
             configured_providers=self._configured_providers(),
-            existing_scene_template_ids=existing_tpl_ids,
+            existing_scene_templates=existing_tpls,
         )
 
     async def apply_preset(

@@ -168,6 +168,7 @@ from .interfaces.web.upload import (
     DEFAULT_LIMIT,
     UploadError,
     UploadTooLarge,
+    _declared_content_type,
     _declared_length,
     decode_base64,
     read_upload,
@@ -2695,6 +2696,67 @@ class QuillRoutes:
                 except OSError:
                     pass
 
+    @staticmethod
+    def _resolve_stream_fn(req):
+        """P1-4：解析请求分块读取器（优先 req.stream，兼容 AstrBot PluginRequest._request.stream）。"""
+        stream_fn = getattr(req, "stream", None)
+        if callable(stream_fn):
+            return stream_fn
+        try:
+            inner = getattr(req, "_request", None)
+        except Exception:
+            inner = None
+        if inner is not None:
+            inner_stream = getattr(inner, "stream", None)
+            if callable(inner_stream):
+                return inner_stream
+        return None
+
+    @staticmethod
+    async def _read_bounded_body(req, limit: int) -> bytes:
+        """P1-4：按块读取原始请求体，累计超过 limit 立即中止并抛 UploadTooLarge，防 chunked 大包 OOM。"""
+        declared = _declared_length(req)
+        if declared is not None and declared > limit:
+            raise UploadTooLarge(limit)
+        stream_fn = QuillRoutes._resolve_stream_fn(req)
+        if stream_fn is not None:
+            aiter = stream_fn()
+            if hasattr(aiter, "__aiter__"):
+                buf = bytearray()
+                async for chunk in aiter:
+                    if not chunk:
+                        continue
+                    if len(buf) + len(chunk) > limit:
+                        raise UploadTooLarge(limit)
+                    buf.extend(chunk)
+                return bytes(buf)
+        body = await req.body()
+        if body and len(body) > limit:
+            raise UploadTooLarge(limit)
+        return bytes(body) if body else b""
+
+    @staticmethod
+    async def _read_bounded_json_body(req, limit: int) -> dict:
+        """P1-4：在存在流式读取器时按上限读取并解析 JSON 请求体，阻断 chunked 大包 OOM。"""
+        import json as _json
+        declared = _declared_length(req)
+        if declared is not None and declared > limit:
+            raise UploadTooLarge(limit)
+        if QuillRoutes._resolve_stream_fn(req) is not None:
+            raw = await QuillRoutes._read_bounded_body(req, limit)
+            if not raw:
+                return {}
+            def _parse_json(payload: bytes) -> dict:
+                try:
+                    parsed = _json.loads(payload.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    return {}
+                return parsed if isinstance(parsed, dict) else {}
+            if len(raw) > 256 * 1024:
+                return await asyncio.to_thread(_parse_json, raw)
+            return _parse_json(raw)
+        return await _json_body()
+
     @_api_handler
     async def project_preview(self):
         """上传项目包预览四态差异（支持 multipart、JSON base64 与原始 zip 流），不改任何业务数据。"""
@@ -2706,25 +2768,44 @@ class QuillRoutes:
         raw_bytes = None
         filename = "pack.quillproj.zip"
         try:
-            upload = await read_upload(
-                request,
-                keys=("file", "pack", "upload"),
-                limit=MAX_PACK_COMPRESSED_BYTES,
-                default_filename="pack.quillproj.zip",
-            )
-            if upload is not None:
-                raw_bytes = upload.data
-                filename = upload.filename
-            else:
-                declared = _declared_length(request)
-                if declared is not None and declared > MAX_PACK_COMPRESSED_BYTES:
-                    return error_response(
-                        f"项目包超过大小上限（最大 {MAX_PACK_COMPRESSED_BYTES // (1024 * 1024)} MB）",
-                        status_code=413,
-                    )
-                body = await request.body()
+            ctype = _declared_content_type(request)
+            has_stream = self._resolve_stream_fn(request) is not None
+            max_json_body = (MAX_PACK_COMPRESSED_BYTES * 4) // 3 + 64 * 1024
+            # P1-4：原始二进制流或无已知表单/JSON 类型的流式上传直接走分块限额读取，
+            # 防止 read_upload 内 request.json() 触发 Starlette 无上限 body() 缓冲。
+            if ctype in ("application/zip", "application/x-zip-compressed", "application/octet-stream") or (
+                has_stream and ctype not in ("multipart/form-data", "application/json", "application/x-www-form-urlencoded")
+            ):
+                body = await self._read_bounded_body(request, MAX_PACK_COMPRESSED_BYTES)
                 if body and body[:4] == b"PK\x03\x04":
                     raw_bytes = body
+            elif ctype == "application/json" and has_stream:
+                data = await self._read_bounded_json_body(request, max_json_body)
+                b64_raw = data.get("b64_data")
+                if isinstance(b64_raw, (str, bytes)) and str(b64_raw).strip():
+                    if len(b64_raw) > (MAX_PACK_COMPRESSED_BYTES * 4) // 3 + 1024:
+                        raise UploadTooLarge(MAX_PACK_COMPRESSED_BYTES)
+                    decoded = await asyncio.to_thread(decode_base64, b64_raw)
+                    if len(decoded) > MAX_PACK_COMPRESSED_BYTES:
+                        raise UploadTooLarge(MAX_PACK_COMPRESSED_BYTES)
+                    raw_bytes = decoded
+                    fn = str(data.get("filename") or "").strip()
+                    if fn:
+                        filename = fn
+            else:
+                upload = await read_upload(
+                    request,
+                    keys=("file", "pack", "upload"),
+                    limit=MAX_PACK_COMPRESSED_BYTES,
+                    default_filename="pack.quillproj.zip",
+                )
+                if upload is not None:
+                    raw_bytes = upload.data
+                    filename = upload.filename
+                else:
+                    body = await self._read_bounded_body(request, MAX_PACK_COMPRESSED_BYTES)
+                    if body and body[:4] == b"PK\x03\x04":
+                        raw_bytes = body
         except UploadTooLarge as exc:
             return error_response(str(exc), status_code=413)
         except UploadError as exc:
@@ -2751,7 +2832,15 @@ class QuillRoutes:
         svc, err = self._project_svc()
         if err:
             return err
-        data = await _json_body()
+        # P1-4：在解析 JSON 体之前先校验 Content-Length 上限，且 chunked 无 Content-Length 时走分块限额读取。
+        max_apply_body = (MAX_PACK_COMPRESSED_BYTES * 4) // 3 + 64 * 1024
+        try:
+            data = await self._read_bounded_json_body(request, max_apply_body)
+        except UploadTooLarge:
+            return error_response(
+                f"项目包超过大小上限（最大 {MAX_PACK_COMPRESSED_BYTES // (1024 * 1024)} MB）",
+                status_code=413,
+            )
         preview_id = str(data.get("preview_id") or "").strip()
         b64 = str(data.get("b64_data") or "").strip()
         raw_bytes = None
@@ -2763,9 +2852,15 @@ class QuillRoutes:
                     status_code=413,
                 )
             try:
-                raw_bytes = decode_base64(b64)
+                # P3-1：大 Base64 解码移入工作线程，避免同步阻塞事件循环。
+                raw_bytes = await asyncio.to_thread(decode_base64, b64)
             except UploadError as exc:
                 return error_response(error_text("Base64 解码失败", exc), status_code=400)
+            if len(raw_bytes) > MAX_PACK_COMPRESSED_BYTES:
+                return error_response(
+                    f"项目包超过大小上限（最大 {MAX_PACK_COMPRESSED_BYTES // (1024 * 1024)} MB）",
+                    status_code=413,
+                )
         if not preview_id and not raw_bytes:
             return error_response("缺少 preview_id 或 b64_data", status_code=400)
 

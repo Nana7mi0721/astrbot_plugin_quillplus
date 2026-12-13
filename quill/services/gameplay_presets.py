@@ -16,7 +16,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .project_pack import PORTABLE_CONFIG_KEYS, normalize_scene_template
+from .project_pack import PORTABLE_CONFIG_KEYS, canonical_sha256, normalize_scene_template
 
 # 常见可移植配置项的中文展示名（用于玩法预设逐项预览）。
 CONFIG_FIELD_LABELS: dict[tuple[str, str], str] = {
@@ -169,6 +169,8 @@ BUILTIN_GAMEPLAY_PRESETS: list[dict[str, Any]] = [
              "hint": "用于记忆摘要与闲时反思；留空时退化为按长度截断。"},
             {"slot": "compression.provider_id", "label": "压缩模型供应商（可选）", "optional_local": True,
              "hint": "留空将沿用主对话模型，建议指向轻量快模型以控费。"},
+            {"slot": "narrative.extract_provider_id", "label": "账本抽取模型提供商（可选）", "optional_local": True,
+             "hint": "仅在勾选开启「自动单发账本候选抽取」（narrative.extract_enabled）时需要；留空则沿用摘要 LLM 提供商。"},
         ],
         "wr_preset_id": "balanced",
         "config": {
@@ -272,6 +274,8 @@ BUILTIN_GAMEPLAY_PRESETS: list[dict[str, Any]] = [
              "hint": "用于证词与线索回忆检索；留空可使用本地嵌入。"},
             {"slot": "rag.llm_provider_id", "label": "摘要 LLM 提供商", "optional_local": False,
              "hint": "用于整理长对话证词与背景摘要。"},
+            {"slot": "narrative.extract_provider_id", "label": "账本抽取模型提供商（可选）", "optional_local": True,
+             "hint": "仅在勾选开启「自动单发账本候选抽取」（narrative.extract_enabled）时需要；留空则沿用摘要 LLM 提供商。"},
         ],
         "wr_preset_id": "restrained",
         "config": {
@@ -454,6 +458,9 @@ def _provider_readiness(
         elif slot == "rag.embedding_provider_id" and local_embedding_enabled:
             status = "fallback_ok"
             status_label = "未指定 API（将使用本地嵌入模型）"
+        elif slot == "narrative.extract_provider_id":
+            status = "optional"
+            status_label = "未配置（启用候选抽取时留空沿用摘要 LLM）"
         elif optional_local:
             status = "optional"
             status_label = "未配置（留空沿用默认/主模型）"
@@ -511,6 +518,7 @@ def build_gameplay_preset_preview(
     current_wr_preset: str = "",
     configured_providers: dict[str, str] | None = None,
     existing_scene_template_ids: set[str] | None = None,
+    existing_scene_templates: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """生成玩法预设的逐项差异预览（零写入）。"""
     preset = get_gameplay_preset(preset_id)
@@ -561,12 +569,29 @@ def build_gameplay_preset_preview(
     scene_template_diff = None
     if isinstance(tpl_raw, dict):
         tpl = normalize_scene_template(tpl_raw)
-        exists = tpl["template_id"] in (existing_scene_template_ids or set())
+        tpl_id = tpl["template_id"]
+        tpl_sha = canonical_sha256(tpl)
+        # P2-8：比对规范化内容 SHA-256，防止把用户修改过的同名/同 ID 本地模板误判为 identical 并静默覆盖。
+        local_hashes = existing_scene_templates if isinstance(existing_scene_templates, dict) else None
+        if local_hashes is not None and tpl_id in local_hashes:
+            exists = True
+            local_sha = str(local_hashes[tpl_id] or "")
+            tpl_status = "identical" if local_sha == tpl_sha else "conflict"
+        elif existing_scene_template_ids and tpl_id in existing_scene_template_ids:
+            exists = True
+            local_sha = ""
+            tpl_status = "identical"
+        else:
+            exists = False
+            local_sha = ""
+            tpl_status = "new"
         scene_template_diff = {
             "template": tpl,
             "exists": exists,
-            "status": "identical" if exists else "new",
-            "default_selected": not exists,
+            "status": tpl_status,
+            "pack_sha256": tpl_sha,
+            "local_sha256": local_sha,
+            "default_selected": tpl_status == "new",
         }
 
     return {

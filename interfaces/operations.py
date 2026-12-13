@@ -120,9 +120,15 @@ async def retry_operation(plugin, operation_id: str) -> dict:
         raise ValueError("当前会话正在执行读档，请稍候再重试")
     lock = session_lock(op["session_id"])
     async with lock:
+        # P2-2：进入 session_lock 后二次复核读档屏障，堵住锁前检查与持锁之间的并发竞态窗口。
+        if op_scope and is_scope_blocked(op_scope):
+            raise ValueError("当前会话正在执行读档，请稍候再重试")
         latest = next(iter(await store.pending_operations(operation_id=op_id)), None)
         if not latest:
             return {"operation_id": op_id, "status": "completed"}
+        latest_scope = str((latest.get("payload") or {}).get("scope_id") or "")
+        if latest_scope and is_scope_blocked(latest_scope):
+            raise ValueError("当前会话正在执行读档，请稍候再重试")
         try:
             return await _resume(plugin, latest)
         except Exception as exc:

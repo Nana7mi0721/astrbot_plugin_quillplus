@@ -13,6 +13,7 @@ from uuid import uuid4
 from astrbot.api import logger
 
 from .scopes import physical_origin, event_turn
+from .request_guard import is_scope_blocked
 from .prompt_cache import temporary_capability, temporary_host_capability, temporary_text
 from ..quill.services.scope import bind_turn, memory_session_key
 from ..quill.services.shared_context import entry_label, history_view, last_options, strip_view_markers
@@ -60,11 +61,16 @@ class SharedScopes:
             raise ValueError("会话组存储暂不可用，请先检查存储状态")
 
     def guard_idle(self, scope_id):
+        # P2-1：读档屏障挂起期间禁止并发改组、切角色卡或解散（load_snapshot 挂屏障后即释放 admin_lock）。
+        if is_scope_blocked(scope_id):
+            raise GroupBusy("当前会话组正在执行读档，请稍候再修改或解散会话组")
         lock=self.locks.get(scope_id)
         if lock and lock.locked():
             raise GroupBusy("会话组正在生成回复，请在本轮结束后修改或重置")
 
     def busy(self,scope_id):
+        if is_scope_blocked(scope_id):
+            return True
         lock=self.locks.get(scope_id)
         return bool(lock and lock.locked())
 
@@ -225,7 +231,10 @@ class SharedScopes:
             scope=request['scope_id']
             if scope:
                 self.guard_idle(scope)
-            else:
+            for umo in preview['affected']:
+                if is_scope_blocked(umo):
+                    raise GroupBusy("当前会话组正在执行读档，请稍候再修改或解散会话组")
+            if not scope:
                 if len(self.plugin.scope_resolver.groups)>=200:
                     raise ValueError("活动会话组已达 200 个")
                 scope='scope:'+uuid4().hex

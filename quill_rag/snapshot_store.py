@@ -93,18 +93,47 @@ async def _table_columns(conn, table: str) -> list[str]:
     return [r[1] for r in rows]
 
 
+# P0-1：全局主键/全局唯一索引表严禁使用 INSERT OR REPLACE，
+# 防止跨实例或篡改快照在读档时静默覆写归属其他会话/作用域的既有行。
+_GLOBAL_PK_TABLES: frozenset[str] = frozenset({
+    "memories",
+    "chat_logs",
+    "summary_batches",
+    "knowledge_pages",
+    "ledger_events",
+    "scenes",
+    "scene_recaps",
+    "ledger_turn_runs",
+    "qp_turns",
+    "qp_inbox",
+})
+_AUTOINC_PK_COLS: dict[str, str] = {
+    "memories": "id",
+    "chat_logs": "id",
+    "qp_turns": "seq",
+}
+
+
 async def _insert_rows(
-    conn, table: str, rows: list[dict[str, Any]], *, replace: bool = True
+    conn, table: str, rows: list[dict[str, Any]], *, replace: bool = False
 ) -> int:
     if not rows:
         return 0
+    if replace and table in _GLOBAL_PK_TABLES:
+        raise ValueError(f"全局主键表 {table} 禁止使用 INSERT OR REPLACE")
     valid_cols = set(await _table_columns(conn, table))
+    autoinc_col = _AUTOINC_PK_COLS.get(table)
     verb = "INSERT OR REPLACE" if replace else "INSERT"
     inserted = 0
     for row in rows:
         if not isinstance(row, dict):
             continue
-        cols = [c for c in row.keys() if c in valid_cols]
+        # P0-1：跨实例导入剥离自增主键后（缺失或为 None）跳过该列，由 SQLite AUTOINCREMENT
+        # 分配新 ID；同实例 M10 恢复携带原整数 ID 时仍按原 ID 精确还原。
+        cols = [
+            c for c in row.keys()
+            if c in valid_cols and not (c == autoinc_col and row[c] is None)
+        ]
         if not cols:
             continue
         placeholders = ",".join("?" for _ in cols)
@@ -754,7 +783,8 @@ class SnapshotStore:
             ]
             next_gen = max([live_gen, *snap_gens]) + 1
 
-            # P2-1：恢复前强校验全部行归属，且 memories 用普通 INSERT 避免 INSERT OR REPLACE 绕过 FTS 删除触发器。
+            # P0-1 / P2-1：恢复前强校验全部行归属；所有表在同事务先 DELETE 本作用域行再普通 INSERT，
+            # 严禁全局主键表使用 INSERT OR REPLACE 静默覆盖其他会话/作用域的既有行（亦避免绕过 FTS 触发器）。
             mem_rows = _validate_owned_rows("memories", mem.get("memories") or [], session_id=session_id)
             log_rows = _validate_owned_rows("chat_logs", mem.get("chat_logs") or [], session_id=session_id)
             sw_rows = _validate_owned_rows("summary_watermarks", mem.get("summary_watermarks") or [], session_id=session_id)
@@ -764,12 +794,12 @@ class SnapshotStore:
             kp_rows = _validate_owned_rows("knowledge_pages", mem.get("knowledge_pages") or [], session_id=session_id)
 
             counts["memories"] = await _insert_rows(conn, "memories", mem_rows, replace=False)
-            counts["chat_logs"] = await _insert_rows(conn, "chat_logs", log_rows)
-            counts["summary_watermarks"] = await _insert_rows(conn, "summary_watermarks", sw_rows)
-            counts["summary_batches"] = await _insert_rows(conn, "summary_batches", sb_rows)
-            counts["reflection_watermarks"] = await _insert_rows(conn, "reflection_watermarks", rw_rows)
-            counts["session_warmup_flags"] = await _insert_rows(conn, "session_warmup_flags", wf_rows)
-            counts["knowledge_pages"] = await _insert_rows(conn, "knowledge_pages", kp_rows)
+            counts["chat_logs"] = await _insert_rows(conn, "chat_logs", log_rows, replace=False)
+            counts["summary_watermarks"] = await _insert_rows(conn, "summary_watermarks", sw_rows, replace=False)
+            counts["summary_batches"] = await _insert_rows(conn, "summary_batches", sb_rows, replace=False)
+            counts["reflection_watermarks"] = await _insert_rows(conn, "reflection_watermarks", rw_rows, replace=False)
+            counts["session_warmup_flags"] = await _insert_rows(conn, "session_warmup_flags", wf_rows, replace=False)
+            counts["knowledge_pages"] = await _insert_rows(conn, "knowledge_pages", kp_rows, replace=False)
             await conn.execute(
                 "INSERT INTO session_generations(session_id, generation) VALUES(?, ?) "
                 "ON CONFLICT(session_id) DO UPDATE SET generation=excluded.generation",
@@ -838,18 +868,28 @@ class SnapshotStore:
             counts["ledger_events"] = await _insert_rows(
                 conn, "ledger_events",
                 _validate_owned_rows("ledger_events", ledger.get("ledger_events") or [], scope_id=scope_id, persona_id=persona_id),
+                replace=False,
             )
             counts["scenes"] = await _insert_rows(
                 conn, "scenes",
-                _validate_owned_rows("scenes", ledger.get("scenes") or [], scope_id=scope_id, persona_id=persona_id),
+                _validate_owned_rows(
+                    "scenes",
+                    ledger.get("scenes") or [],
+                    session_id=session_id,
+                    scope_id=scope_id,
+                    persona_id=persona_id,
+                ),
+                replace=False,
             )
             counts["scene_recaps"] = await _insert_rows(
                 conn, "scene_recaps",
                 _validate_owned_rows("scene_recaps", ledger.get("scene_recaps") or [], scope_id=scope_id, persona_id=persona_id),
+                replace=False,
             )
             counts["ledger_turn_state"] = await _insert_rows(
                 conn, "ledger_turn_state",
                 _validate_owned_rows("ledger_turn_state", ledger.get("ledger_turn_state") or [], scope_id=scope_id, persona_id=persona_id),
+                replace=False,
             )
             counts["ledger_turn_runs"] = await _insert_rows(
                 conn,
@@ -863,6 +903,7 @@ class SnapshotStore:
                     scope_id=scope_id,
                     persona_id=persona_id,
                 ),
+                replace=False,
             )
 
             # 4. 会话组共享流（仅会话组）
@@ -898,8 +939,8 @@ class SnapshotStore:
                     ],
                     allowed_turn_ids=valid_turn_ids,
                 )
-                counts["qp_turns"] = await _insert_rows(conn, "qp_turns", safe_turns)
-                counts["qp_inbox"] = await _insert_rows(conn, "qp_inbox", safe_inbox)
+                counts["qp_turns"] = await _insert_rows(conn, "qp_turns", safe_turns, replace=False)
+                counts["qp_inbox"] = await _insert_rows(conn, "qp_inbox", safe_inbox, replace=False)
 
             # 5. 同事务推进持久操作阶段 -> database_done
             if operation_id:

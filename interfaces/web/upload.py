@@ -168,6 +168,30 @@ def _declared_length(request) -> int | None:
         return None
 
 
+def _declared_content_type(request) -> str:
+    """读 ``Content-Type`` 主类型（小写、去参数）；缺失或不可解析返回空串。"""
+    raw = ""
+    headers = getattr(request, "headers", None)
+    if headers:
+        try:
+            raw = headers.get("content-type") or headers.get("Content-Type") or ""
+            if not raw and isinstance(headers, dict):
+                for k, v in headers.items():
+                    if str(k).lower() == "content-type":
+                        raw = v or ""
+                        break
+        except Exception:  # noqa: BLE001 - 头部对象形态不可控，缺失即当没有
+            raw = ""
+    if not raw:
+        try:
+            ct = getattr(request, "content_type", "")
+            if isinstance(ct, str):
+                raw = ct
+        except Exception:  # noqa: BLE001
+            raw = ""
+    return str(raw).split(";", 1)[0].strip().lower()
+
+
 async def read_upload(
     request,
     *,
@@ -204,8 +228,19 @@ async def read_upload(
     # 这里是廉价的第一道闸。
     if limit is not None:
         declared = _declared_length(request)
-        if declared is not None and declared > limit:
-            raise UploadTooLarge(limit)
+        if declared is not None:
+            # P2-9：JSON / 表单 Base64 传输有 ~33% 编码膨胀，multipart 有头部边界开销；
+            # 预检按传输编码上限放行，避免 48–64 MB 合法包被误拒为 413；
+            # 真实字节数仍在下方解码 / 读出 part 后严格按 limit 复核。
+            ctype = _declared_content_type(request)
+            if ctype in ("application/json", "application/x-www-form-urlencoded"):
+                wire_limit = (limit * 4) // 3 + 64 * 1024
+            elif ctype == "multipart/form-data":
+                wire_limit = limit + 256 * 1024
+            else:
+                wire_limit = limit
+            if declared > wire_limit:
+                raise UploadTooLarge(limit)
 
     # ── ① multipart 文件通道 ──
     files = await request.files()

@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import os
 import posixpath
 import re
@@ -130,6 +131,72 @@ PORTABLE_CONFIG_KEYS: frozenset[tuple[str, str]] = frozenset(
     for pair in spec["keys"]
 )
 
+# P1-2：全部 PORTABLE_CONFIG_KEYS 的声明式值校验 schema（与 _conf_schema.json / config.py 对齐）。
+# 严格区分 bool 与 int/float，限制数值上下界、字符串最大长度与枚举白名单，防止恶意包持久 DoS。
+PORTABLE_CONFIG_SCHEMA: dict[tuple[str, str], dict[str, Any]] = {
+    # status_bar
+    ("status_bar", "enabled"): {"type": "bool"},
+    ("status_bar", "fields"): {"type": "str", "max_len": 1000},
+    ("status_bar", "format_template"): {"type": "str", "max_len": 4000},
+    ("status_bar", "format_template_plain"): {"type": "str", "max_len": 4000},
+    ("status_bar", "plot_paths"): {"type": "str", "max_len": 1000},
+    ("status_bar", "default_placeholder"): {"type": "str", "max_len": 64},
+    ("status_bar", "show_delta"): {"type": "bool"},
+    ("status_bar", "plain_platforms"): {"type": "str", "max_len": 1000},
+    ("status_bar", "dialect_overrides"): {"type": "str", "max_len": 2000},
+    # worldbook
+    ("worldbook", "enabled"): {"type": "bool"},
+    ("worldbook", "max_dynamic_entries"): {"type": "int", "min": 0, "max": 100},
+    ("worldbook", "max_token_limit"): {"type": "int", "min": 100, "max": 200000},
+    ("worldbook", "match_sensitivity"): {"type": "float", "min": 0.0, "max": 1.0},
+    ("worldbook", "injection_position"): {"type": "enum", "choices": ("system_end", "user_prefix")},
+    ("worldbook", "card_embed_worldbook"): {"type": "bool"},
+    ("worldbook", "recursion_enabled"): {"type": "bool"},
+    ("worldbook", "recursion_max_steps"): {"type": "int", "min": 1, "max": 10},
+    ("worldbook", "recursion_max_tokens"): {"type": "int", "min": 100, "max": 100000},
+    # writing_resource
+    ("writing_resource", "enabled"): {"type": "bool"},
+    ("writing_resource", "max_entries"): {"type": "int", "min": 0, "max": 50},
+    ("writing_resource", "fallback_top_count"): {"type": "int", "min": 0, "max": 50},
+    ("writing_resource", "category_dedup_limit"): {"type": "int", "min": 1, "max": 50},
+    # performance
+    ("performance", "min_output_length"): {"type": "int", "min": 0, "max": 50000},
+    ("performance", "max_output_length"): {"type": "int", "min": 0, "max": 200000},
+    ("performance", "max_prompt_length"): {"type": "int", "min": 1000, "max": 2000000},
+    # narrative
+    ("narrative", "ledger_enabled"): {"type": "bool"},
+    ("narrative", "scene_enabled"): {"type": "bool"},
+    ("narrative", "extract_enabled"): {"type": "bool"},
+    ("narrative", "extract_timeout_seconds"): {"type": "int", "min": 1, "max": 30},
+    ("narrative", "idle_turns"): {"type": "int", "min": 1, "max": 100},
+    ("narrative", "numeric_delta_threshold"): {"type": "float", "min": 0.0, "max": 1_000_000_000.0},
+    ("narrative", "signal_words"): {"type": "str", "max_len": 4000},
+    ("narrative", "max_injected_events"): {"type": "int", "min": 1, "max": 100},
+    ("narrative", "max_scene_prompt_chars"): {"type": "int", "min": 200, "max": 20000},
+    # snapshot
+    ("snapshot", "auto_on_scene_end"): {"type": "bool"},
+    # rag
+    ("rag", "enable_memory"): {"type": "bool"},
+    ("rag", "enable_chat_logging"): {"type": "bool"},
+    ("rag", "enable_autonomous_reflection"): {"type": "bool"},
+    ("rag", "temporal_recall_enabled"): {"type": "bool"},
+    ("rag", "query_expand_enabled"): {"type": "bool"},
+    ("rag", "memory_near_duplicate_threshold"): {"type": "float", "min": 0.0, "max": 1.0},
+    ("rag", "knowledge_pages_auto_refresh"): {"type": "bool"},
+    ("rag", "astrbot_kb_enabled"): {"type": "bool"},
+    ("rag", "top_k"): {"type": "int", "min": 1, "max": 50},
+    ("rag", "dense_top_k"): {"type": "int", "min": 1, "max": 200},
+    # compression
+    ("compression", "enabled"): {"type": "bool"},
+    ("compression", "max_tokens"): {"type": "int", "min": 1024, "max": 1000000},
+    # cache
+    ("cache", "enabled"): {"type": "bool"},
+    ("cache", "dynamic_to_user_tail"): {"type": "bool"},
+    ("cache", "stable_sampling"): {"type": "bool"},
+    ("cache", "sampling_window"): {"type": "int", "min": 1, "max": 100},
+    ("cache", "scrub_legacy_tail"): {"type": "bool"},
+}
+
 # 显式黑名单（纵深防御：即使未来模板调整，这些敏感/宿主绑定键也绝不可进包）。
 FORBIDDEN_CONFIG_KEYS: frozenset[tuple[str, str]] = frozenset({
     ("permissions", "admin_users"),
@@ -197,6 +264,7 @@ _SAFE_ARC_PREFIXES = (
 
 _AVATAR_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 _TEMPLATE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_KP_REF_RE = re.compile(r"\[ref:([A-Za-z0-9_:-]{1,80})\]")
 
 
 def utc_now_iso() -> str:
@@ -389,8 +457,63 @@ def extract_portable_config(
     return out
 
 
+def validate_portable_config_value(group: str, key: str, value: Any) -> str | None:
+    """P1-2：校验单条可移植配置的类型与边界；合法返回 None，非法返回中文错误说明。"""
+    g = str(group or "").strip()
+    k = str(key or "").strip()
+    pair = (g, k)
+    if pair in FORBIDDEN_CONFIG_KEYS or pair not in PORTABLE_CONFIG_KEYS:
+        return f"配置项 {g}.{k} 不在可移植配置白名单内"
+    spec = PORTABLE_CONFIG_SCHEMA.get(pair)
+    if spec is None:
+        return f"配置项 {g}.{k} 缺少值校验规则"
+
+    kind = spec["type"]
+    if kind == "bool":
+        if not isinstance(value, bool):
+            return f"配置项 {g}.{k} 必须是布尔值"
+        return None
+
+    if kind == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            return f"配置项 {g}.{k} 必须是整数"
+        lo, hi = spec["min"], spec["max"]
+        if value < lo or value > hi:
+            return f"配置项 {g}.{k} 超出允许范围（{lo}–{hi}）"
+        return None
+
+    if kind == "float":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return f"配置项 {g}.{k} 必须是数值"
+        fval = float(value)
+        if not math.isfinite(fval):
+            return f"配置项 {g}.{k} 必须是有限数值"
+        lo, hi = spec["min"], spec["max"]
+        if fval < lo or fval > hi:
+            return f"配置项 {g}.{k} 超出允许范围（{lo}–{hi}）"
+        return None
+
+    if kind == "str":
+        if not isinstance(value, str):
+            return f"配置项 {g}.{k} 必须是字符串"
+        if "\x00" in value:
+            return f"配置项 {g}.{k} 不能包含空字符"
+        max_len = spec["max_len"]
+        if len(value) > max_len:
+            return f"配置项 {g}.{k} 长度超出上限（最大 {max_len} 字符）"
+        return None
+
+    if kind == "enum":
+        choices = spec["choices"]
+        if not isinstance(value, str) or value not in choices:
+            return f"配置项 {g}.{k} 仅允许取值：{' / '.join(choices)}"
+        return None
+
+    return f"配置项 {g}.{k} 校验规则未知"
+
+
 def sanitize_imported_portable_config(cfg: Any) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """过滤导入包中的 portable_config，丢弃一切非白名单/敏感字段并返回警告。"""
+    """过滤导入包中的 portable_config，丢弃一切非白名单/敏感字段并对白名单键值做严格边界校验。"""
     cleaned: dict[str, dict[str, Any]] = {}
     dropped: list[str] = []
     if not isinstance(cfg, dict):
@@ -403,6 +526,9 @@ def sanitize_imported_portable_config(cfg: Any) -> tuple[dict[str, dict[str, Any
             if pair in FORBIDDEN_CONFIG_KEYS or pair not in PORTABLE_CONFIG_KEYS:
                 dropped.append(f"{pair[0]}.{pair[1]}")
                 continue
+            err = validate_portable_config_value(pair[0], pair[1], value)
+            if err:
+                raise ValueError(f"项目包可移植配置非法：{err}")
             cleaned.setdefault(pair[0], {})[pair[1]] = copy.deepcopy(value)
     return cleaned, sorted(dropped)
 
@@ -505,6 +631,7 @@ def sanitize_snapshot_for_pack(meta: dict[str, Any], payload: dict[str, Any]) ->
         state["scope_id"] = ""
         state["member_persona_convs"] = {}
 
+    # P1-3：彻底剥离平台消息溯源字段（source_ref / message_id / origin_ref）、仅用于去重的 qp_inbox 与源修订号。
     for section_key in ("memory", "ledger", "rules", "shared"):
         sec = clean_payload.get(section_key)
         if not isinstance(sec, dict):
@@ -515,11 +642,25 @@ def sanitize_snapshot_for_pack(meta: dict[str, Any], payload: dict[str, Any]) ->
             for row in rows:
                 if not isinstance(row, dict):
                     continue
-                for col in ("session_id", "scope_id", "origin_umo", "origin_key", "actor_id"):
+                for col in (
+                    "session_id",
+                    "scope_id",
+                    "origin_umo",
+                    "origin_key",
+                    "origin_ref",
+                    "actor_id",
+                    "source_ref",
+                    "message_id",
+                ):
                     if col in row:
                         row[col] = ""
                 if "scope_revision" in row:
                     row["scope_revision"] = 0
+
+    shared = clean_payload.get("shared")
+    if isinstance(shared, dict):
+        shared["qp_inbox"] = []
+        shared["qp_scope_revision"] = 0
 
     return {
         "source_snapshot_id": str(meta.get("snapshot_id") or ""),
@@ -533,6 +674,90 @@ def sanitize_snapshot_for_pack(meta: dict[str, Any], payload: dict[str, Any]) ->
     }
 
 
+def _remap_str_id(mapping: dict[str, str], old_val: Any, *, required: bool = False) -> str | None:
+    """将源实例全局字符串 ID 稳定映射到新 UUID；空值在 required=True 时生成新 UUID。"""
+    text = str(old_val).strip() if old_val is not None else ""
+    if not text:
+        return uuid4().hex if required else None
+    new_id = mapping.get(text)
+    if new_id is None:
+        new_id = uuid4().hex
+        mapping[text] = new_id
+    return new_id
+
+
+def _rewrite_json_id_list(raw: Any, *maps: dict[str, str]) -> str:
+    """重写 JSON 字符串数组中的内部引用 ID（如 source_refs_json / refs_json）。"""
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return "[]"
+    if not isinstance(parsed, list):
+        return "[]"
+    out: list[Any] = []
+    for item in parsed:
+        if isinstance(item, str):
+            val = item
+            for mp in maps:
+                if val in mp:
+                    val = mp[val]
+                    break
+            out.append(val)
+        else:
+            out.append(item)
+    return json.dumps(out, ensure_ascii=False)
+
+
+def _rewrite_recap_content_json(
+    raw: Any,
+    *,
+    scene_id_map: dict[str, str],
+    event_id_map: dict[str, str],
+) -> str:
+    """同步重写 scene_recaps.content_json 中的 scene_id 与 event_id 引用。"""
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return "{}"
+    if not isinstance(parsed, dict):
+        return "{}"
+
+    def _map_event_list(seq: Any) -> Any:
+        if not isinstance(seq, list):
+            return seq
+        return [event_id_map.get(x, x) if isinstance(x, str) else x for x in seq]
+
+    def _map_item_list(seq: Any) -> Any:
+        if not isinstance(seq, list):
+            return seq
+        out = []
+        for item in seq:
+            if isinstance(item, dict):
+                cp = dict(item)
+                if isinstance(cp.get("event_id"), str) and cp["event_id"] in event_id_map:
+                    cp["event_id"] = event_id_map[cp["event_id"]]
+                if "refs" in cp:
+                    cp["refs"] = _map_event_list(cp["refs"])
+                out.append(cp)
+            else:
+                out.append(item)
+        return out
+
+    data = copy.deepcopy(parsed)
+    if isinstance(data.get("scene_id"), str) and data["scene_id"] in scene_id_map:
+        data["scene_id"] = scene_id_map[data["scene_id"]]
+    if "refs" in data:
+        data["refs"] = _map_event_list(data["refs"])
+    if "covered_event_ids" in data:
+        data["covered_event_ids"] = _map_event_list(data["covered_event_ids"])
+    for key in ("happened", "changes", "open_clues"):
+        if key in data:
+            data[key] = _map_item_list(data[key])
+    if isinstance(data.get("sections"), dict):
+        data["sections"] = {k: _map_item_list(v) for k, v in data["sections"].items()}
+    return json.dumps(data, ensure_ascii=False)
+
+
 def remap_snapshot_for_target(
     snapshot_entry: dict[str, Any],
     *,
@@ -541,11 +766,22 @@ def remap_snapshot_for_target(
     target_session_id: str,
     target_scope_revision: int = 0,
     target_member_origins: list[str] | None = None,
+    target_is_group: bool = False,
 ) -> dict[str, Any]:
-    """把项目包内脱敏存档重映射到目标作用域与角色，以便安全存入 M10 save_snapshots。"""
+    """把项目包内脱敏存档重映射到目标作用域与角色，以便安全存入 M10 save_snapshots。
+
+    P0-1 / P1-3：
+    - 剥离全局自增整型主键（chat_logs.id / memories.id / qp_turns.seq）并重置依赖旧自增 ID 的水位；
+    - 为全部全局唯一字符串主键（record_id / event_id / scene_id / recap_id / turn_id / page_id）
+      生成新 UUID 映射并同步重写所有表内与跨表引用，杜绝跨会话覆盖或主键冲突；
+    - 按目标是否会话组同步修正 shared.is_group / shared.qp_scope_revision 并剥离 qp_inbox。
+    """
     payload = copy.deepcopy(snapshot_entry.get("payload") or {})
     if not isinstance(payload, dict):
         raise ValueError("存档载荷格式无效")
+    old_meta = payload.get("meta") if isinstance(payload.get("meta"), dict) else {}
+    source_persona_id = str(snapshot_entry.get("persona_id") or old_meta.get("persona_id") or "").strip()
+
     snap_id = f"snap_{uuid4().hex[:16]}"
     now_iso = utc_now_iso()
     title = str(snapshot_entry.get("title") or "导入存档").strip()[:120]
@@ -555,16 +791,21 @@ def remap_snapshot_for_target(
     else:
         note = "[项目包导入]"
 
+    target_scope_str = str(target_scope_id)
+    target_persona_str = str(target_persona_id)
+    target_session_str = str(target_session_id)
+    target_rev_int = int(target_scope_revision or 0)
+
     payload["schema_version"] = int(payload.get("schema_version") or 1)
     payload["meta"] = {
         "snapshot_id": snap_id,
         "kind": "manual",
         "title": title,
         "note": note,
-        "scope_id": str(target_scope_id),
-        "scope_revision": int(target_scope_revision or 0),
-        "persona_id": str(target_persona_id),
-        "session_id": str(target_session_id),
+        "scope_id": target_scope_str,
+        "scope_revision": target_rev_int,
+        "persona_id": target_persona_str,
+        "session_id": target_session_str,
         "member_origins": list(target_member_origins or []),
         "usage_ref": {"note": "项目包导入存档，不回滚本机账单"},
         "undo_of_op_id": None,
@@ -572,15 +813,15 @@ def remap_snapshot_for_target(
     }
     state = payload.get("state")
     if isinstance(state, dict):
-        state["scope_id"] = str(target_scope_id)
-        state["persona_id"] = str(target_persona_id)
-        state["selected_persona_id"] = str(target_persona_id)
+        state["scope_id"] = target_scope_str
+        state["persona_id"] = target_persona_str
+        state["selected_persona_id"] = target_persona_str
         state["member_persona_convs"] = {}
     else:
         payload["state"] = {
-            "scope_id": str(target_scope_id),
-            "persona_id": str(target_persona_id),
-            "selected_persona_id": str(target_persona_id),
+            "scope_id": target_scope_str,
+            "persona_id": target_persona_str,
+            "selected_persona_id": target_persona_str,
             "bucket": {},
             "status_bar_mode": "auto",
             "stream_mode": "auto",
@@ -592,25 +833,233 @@ def remap_snapshot_for_target(
         "checkpoint_ids": [],
     }
 
-    # 重写各 DB 表行归属，确保通过 SnapshotStore._validate_owned_rows 校验。
-    for section_key in ("memory", "ledger", "rules", "shared"):
-        sec = payload.get(section_key)
-        if not isinstance(sec, dict):
-            continue
-        for rows in sec.values():
-            if not isinstance(rows, list):
+    mem_record_id_map: dict[str, str] = {}
+    event_id_map: dict[str, str] = {}
+    scene_id_map: dict[str, str] = {}
+    turn_id_map: dict[str, str] = {}
+
+    mem = payload.get("memory") if isinstance(payload.get("memory"), dict) else {}
+    ledger = payload.get("ledger") if isinstance(payload.get("ledger"), dict) else {}
+    rules = payload.get("rules") if isinstance(payload.get("rules"), dict) else {}
+    shared = payload.get("shared") if isinstance(payload.get("shared"), dict) else {}
+    payload["shared"] = shared
+
+    # 第一遍：为被其他表引用的全局字符串主键建立旧 -> 新 UUID 映射表（顺序无关）。
+    for row in mem.get("memories") or []:
+        if isinstance(row, dict):
+            old_rid = str(row.get("record_id") or "").strip()
+            if old_rid and old_rid not in mem_record_id_map:
+                mem_record_id_map[old_rid] = uuid4().hex
+
+    for row in ledger.get("ledger_events") or []:
+        if isinstance(row, dict):
+            old_eid = str(row.get("event_id") or "").strip()
+            if old_eid and old_eid not in event_id_map:
+                event_id_map[old_eid] = uuid4().hex
+
+    for row in ledger.get("scenes") or []:
+        if isinstance(row, dict):
+            old_sid = str(row.get("scene_id") or "").strip()
+            if old_sid and old_sid not in scene_id_map:
+                scene_id_map[old_sid] = uuid4().hex
+
+    for tbl_rows in (ledger.get("ledger_turn_runs") or [], shared.get("qp_turns") or []):
+        for row in tbl_rows:
+            if isinstance(row, dict):
+                old_tid = str(row.get("turn_id") or "").strip()
+                if old_tid and old_tid not in turn_id_map:
+                    turn_id_map[old_tid] = uuid4().hex
+
+    # 第二遍：逐表剥离自增主键、重映射全局主键与内部引用，并重写归属字段。
+    # 1. memory 分段
+    if mem:
+        for row in mem.get("memories") or []:
+            if not isinstance(row, dict):
                 continue
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                if "session_id" in row:
-                    row["session_id"] = str(target_session_id)
-                if "scope_id" in row:
-                    row["scope_id"] = str(target_scope_id)
-                if "persona_id" in row:
-                    row["persona_id"] = str(target_persona_id)
-                if "scope_revision" in row:
-                    row["scope_revision"] = int(target_scope_revision or 0)
+            row.pop("id", None)
+            row["session_id"] = target_session_str
+            row["record_id"] = _remap_str_id(mem_record_id_map, row.get("record_id"), required=True)
+            row["source_start_id"] = None
+            row["source_end_id"] = None
+            if "near_duplicate_of" in row:
+                old_dup = str(row.get("near_duplicate_of") or "").strip()
+                row["near_duplicate_of"] = mem_record_id_map.get(old_dup) if old_dup else None
+
+        for row in mem.get("chat_logs") or []:
+            if not isinstance(row, dict):
+                continue
+            row.pop("id", None)
+            row["session_id"] = target_session_str
+            row["record_id"] = uuid4().hex
+            if "origin_ref" in row:
+                row["origin_ref"] = ""
+            if "actor_id" in row:
+                row["actor_id"] = ""
+            if "turn_id" in row:
+                old_tid = str(row.get("turn_id") or "").strip()
+                row["turn_id"] = _remap_str_id(turn_id_map, old_tid) if old_tid else None
+
+        for row in mem.get("summary_watermarks") or []:
+            if isinstance(row, dict):
+                row["session_id"] = target_session_str
+                row["last_log_id"] = 0
+
+        # summary_batches 绑定旧 chat_logs.id 区间与全局 batch_id，跨实例导入直接剥离。
+        if "summary_batches" in mem:
+            mem["summary_batches"] = []
+
+        for row in mem.get("reflection_watermarks") or []:
+            if isinstance(row, dict):
+                row["session_id"] = target_session_str
+                row["last_log_id"] = 0
+
+        for row in mem.get("session_generations") or []:
+            if isinstance(row, dict):
+                row["session_id"] = target_session_str
+
+        for row in mem.get("session_warmup_flags") or []:
+            if isinstance(row, dict):
+                row["session_id"] = target_session_str
+
+        for row in mem.get("knowledge_pages") or []:
+            if not isinstance(row, dict):
+                continue
+            row["page_id"] = uuid4().hex
+            row["session_id"] = target_session_str
+            if "source_refs_json" in row:
+                row["source_refs_json"] = _rewrite_json_id_list(row["source_refs_json"], mem_record_id_map)
+            if isinstance(row.get("generated_body"), str) and mem_record_id_map:
+                row["generated_body"] = _KP_REF_RE.sub(
+                    lambda m: f"[ref:{mem_record_id_map.get(m.group(1), m.group(1))}]",
+                    row["generated_body"],
+                )
+
+    # 2. rules 分段
+    if rules:
+        for row in rules.get("wb_rule_scopes") or []:
+            if not isinstance(row, dict):
+                continue
+            row["scope_id"] = target_scope_str
+            row["persona_id"] = target_persona_str
+            if "last_turn" in row:
+                old_lt = str(row.get("last_turn") or "").strip()
+                row["last_turn"] = _remap_str_id(turn_id_map, old_lt) if old_lt else ""
+
+        for row in rules.get("wb_rule_effects") or []:
+            if not isinstance(row, dict):
+                continue
+            row["scope_id"] = target_scope_str
+            row["persona_id"] = target_persona_str
+
+    # 3. ledger 分段
+    if ledger:
+        for row in ledger.get("narrative_scope_state") or []:
+            if isinstance(row, dict):
+                row["scope_id"] = target_scope_str
+                row["revision"] = 0
+
+        for row in ledger.get("ledger_events") or []:
+            if not isinstance(row, dict):
+                continue
+            row["event_id"] = _remap_str_id(event_id_map, row.get("event_id"), required=True)
+            row["scope_id"] = target_scope_str
+            row["persona_id"] = target_persona_str
+            row["scope_revision"] = target_rev_int
+            row["source_log_id"] = None
+            old_stid = str(row.get("source_turn_id") or "").strip()
+            row["source_turn_id"] = _remap_str_id(turn_id_map, old_stid) if old_stid else None
+            old_sup = str(row.get("superseded_by") or "").strip()
+            row["superseded_by"] = _remap_str_id(event_id_map, old_sup) if old_sup else None
+            if (
+                source_persona_id
+                and target_persona_str
+                and source_persona_id != target_persona_str
+                and isinstance(row.get("known_by_json"), str)
+            ):
+                try:
+                    kb = json.loads(row["known_by_json"])
+                    if isinstance(kb, list):
+                        row["known_by_json"] = json.dumps(
+                            [target_persona_str if x == source_persona_id else x for x in kb],
+                            ensure_ascii=False,
+                        )
+                except (TypeError, ValueError):
+                    pass
+
+        for row in ledger.get("scenes") or []:
+            if not isinstance(row, dict):
+                continue
+            row["scene_id"] = _remap_str_id(scene_id_map, row.get("scene_id"), required=True)
+            row["scope_id"] = target_scope_str
+            row["persona_id"] = target_persona_str
+            row["session_id"] = target_session_str
+            if "refs_json" in row:
+                row["refs_json"] = _rewrite_json_id_list(row["refs_json"], event_id_map, mem_record_id_map)
+            if isinstance(row.get("clues_json"), str):
+                try:
+                    clues = json.loads(row["clues_json"])
+                    if isinstance(clues, list):
+                        for clue in clues:
+                            if isinstance(clue, dict) and isinstance(clue.get("refs"), list):
+                                clue["refs"] = [
+                                    event_id_map.get(r, mem_record_id_map.get(r, r))
+                                    if isinstance(r, str) else r
+                                    for r in clue["refs"]
+                                ]
+                        row["clues_json"] = json.dumps(clues, ensure_ascii=False)
+                except (TypeError, ValueError):
+                    pass
+
+        for row in ledger.get("scene_recaps") or []:
+            if not isinstance(row, dict):
+                continue
+            row["recap_id"] = uuid4().hex
+            row["scene_id"] = _remap_str_id(scene_id_map, row.get("scene_id"), required=True)
+            row["scope_id"] = target_scope_str
+            row["persona_id"] = target_persona_str
+            if "source_refs_json" in row:
+                row["source_refs_json"] = _rewrite_json_id_list(row["source_refs_json"], event_id_map)
+            if "content_json" in row:
+                row["content_json"] = _rewrite_recap_content_json(
+                    row["content_json"],
+                    scene_id_map=scene_id_map,
+                    event_id_map=event_id_map,
+                )
+
+        for row in ledger.get("ledger_turn_state") or []:
+            if not isinstance(row, dict):
+                continue
+            row["scope_id"] = target_scope_str
+            row["persona_id"] = target_persona_str
+            old_lt = str(row.get("last_turn_id") or "").strip()
+            row["last_turn_id"] = _remap_str_id(turn_id_map, old_lt) if old_lt else None
+            old_let = str(row.get("last_extracted_turn_id") or "").strip()
+            row["last_extracted_turn_id"] = _remap_str_id(turn_id_map, old_let) if old_let else None
+
+        for row in ledger.get("ledger_turn_runs") or []:
+            if not isinstance(row, dict):
+                continue
+            row["turn_id"] = _remap_str_id(turn_id_map, row.get("turn_id"), required=True)
+            row["scope_id"] = target_scope_str
+            row["persona_id"] = target_persona_str
+            row["scope_revision"] = target_rev_int
+
+    # 4. shared 分段（P1-3：按目标是否会话组同步修正 is_group 与 qp_scope_revision，并剥离 qp_inbox）
+    shared["is_group"] = bool(target_is_group)
+    shared["qp_scope_revision"] = target_rev_int
+    shared["qp_inbox"] = []
+    for row in shared.get("qp_turns") or []:
+        if not isinstance(row, dict):
+            continue
+        row.pop("seq", None)
+        row["scope_id"] = target_scope_str
+        row["persona_id"] = target_persona_str
+        row["turn_id"] = _remap_str_id(turn_id_map, row.get("turn_id"), required=True)
+        row["origin_key"] = ""
+        row["actor_id"] = ""
+        row["source_ref"] = ""
+        row["revision"] = target_rev_int
+
     return payload
 
 
@@ -710,17 +1159,30 @@ def extract_and_verify_project_zip(
         raise ValueError("上传的文件不是有效的 ZIP 项目包") from exc
 
     with zf:
-        infos = [i for i in zf.infolist() if not i.is_dir()]
+        # P2-4：过滤目录项之前先卡总条目上限，挡住数万空目录项的畸形 ZIP 攻击。
+        all_infos = zf.infolist()
+        if not all_infos:
+            raise ValueError("项目包为空")
+        if len(all_infos) > MAX_PACK_ENTRIES * 2:
+            raise ValueError(f"项目包总条目数（含目录）超过上限（{MAX_PACK_ENTRIES * 2}）")
+
+        infos = [i for i in all_infos if not i.is_dir()]
         if not infos:
             raise ValueError("项目包为空")
         if len(infos) > MAX_PACK_ENTRIES:
             raise ValueError(f"项目包条目数超过上限（{MAX_PACK_ENTRIES}）")
 
+        seen_norms: set[str] = set()
         declared_uncompressed = 0
         declared_compressed = 0
         for info in infos:
             if not is_safe_archive_member(info):
                 raise ValueError(f"项目包包含不安全或未授权的路径：{info.filename!r}")
+            # P1-1：拒绝 ZIP 内重复规范化路径（防止后条目静默覆盖前条目绕过校验）。
+            norm = posixpath.normpath(info.filename.replace("\\", "/"))
+            if norm in seen_norms:
+                raise ValueError(f"项目包包含重复的归档成员路径：{norm!r}")
+            seen_norms.add(norm)
             if info.file_size > MAX_PACK_SINGLE_FILE_BYTES:
                 raise ValueError(f"项目包内单文件超过上限：{info.filename!r}")
             declared_uncompressed += max(0, info.file_size)
@@ -735,6 +1197,8 @@ def extract_and_verify_project_zip(
         extracted_hashes: dict[str, str] = {}
         for info in infos:
             norm = posixpath.normpath(info.filename.replace("\\", "/"))
+            if norm in extracted_hashes:
+                raise ValueError(f"项目包包含重复的归档成员路径：{norm!r}")
             parts = norm.split("/")
             # 逐段安全解析，确保每个父子路径严格落在 dest_dir 内。
             target = base_resolved
@@ -762,6 +1226,9 @@ def extract_and_verify_project_zip(
                         raise ValueError(f"单文件实际解压体积超限：{info.filename!r}")
                     if total_written > max_uncompressed:
                         raise ValueError("项目包实际解压总量超限，已中止")
+                    # P2-4：流式解压时以实际写出字节对真实压缩文件体积做二次压缩比校验。
+                    if total_written > 4 * 1024 * 1024 and (total_written / max(1, comp_size)) > MAX_PACK_COMPRESSION_RATIO:
+                        raise ValueError("项目包实际压缩比异常（疑似压缩炸弹），已中止")
                     hasher.update(chunk)
                     dst.write(chunk)
             extracted_hashes[norm] = hasher.hexdigest()
@@ -782,16 +1249,33 @@ def extract_and_verify_project_zip(
     if not isinstance(schema, int) or isinstance(schema, bool) or schema < 1 or schema > PROJECT_PACK_SCHEMA:
         raise ValueError(f"不支持的项目包结构版本：{schema!r}（当前支持 v{PROJECT_PACK_SCHEMA}）")
 
-    # 校验每个资源文件的 SHA-256 完整性（存在 file_checksums 时强制一致）。
+    # P1-1：强制要求 file_checksums 为非空字典，且与实际解压资源文件（不含 project.json）严格双向相等。
     checksums = manifest.get("file_checksums")
-    if isinstance(checksums, dict):
-        for arcname, expected in checksums.items():
-            norm = posixpath.normpath(str(arcname).replace("\\", "/"))
-            actual = extracted_hashes.get(norm)
-            if actual is None:
-                raise ValueError(f"项目包缺少清单声明的文件：{norm}")
-            if str(expected or "").lower() != actual.lower():
-                raise ValueError(f"项目包文件完整性校验失败（SHA-256 不一致）：{norm}")
+    if not isinstance(checksums, dict) or not checksums:
+        raise ValueError("项目包缺少有效的文件完整性校验清单（file_checksums）")
+    norm_checksums: dict[str, str] = {}
+    for arcname, expected in checksums.items():
+        if not isinstance(arcname, str) or not isinstance(expected, str) or not expected.strip():
+            raise ValueError(f"项目包 file_checksums 条目格式无效：{arcname!r}")
+        norm = posixpath.normpath(arcname.replace("\\", "/"))
+        if norm == "project.json" or norm in (".", "..") or norm.startswith("../") or norm.startswith("/"):
+            raise ValueError(f"项目包 file_checksums 包含非法路径：{arcname!r}")
+        if norm in norm_checksums:
+            raise ValueError(f"项目包 file_checksums 包含重复路径：{norm!r}")
+        norm_checksums[norm] = expected.strip().lower()
+
+    extracted_resource_keys = set(extracted_hashes.keys()) - {"project.json"}
+    if set(norm_checksums.keys()) != extracted_resource_keys:
+        missing = sorted(set(norm_checksums.keys()) - extracted_resource_keys)
+        extra = sorted(extracted_resource_keys - set(norm_checksums.keys()))
+        if missing:
+            raise ValueError(f"项目包缺少清单声明的文件：{missing[0]}")
+        raise ValueError(f"项目包包含未在清单登记的文件：{extra[0]}")
+
+    for norm, expected in norm_checksums.items():
+        actual = extracted_hashes[norm]
+        if expected != actual.lower():
+            raise ValueError(f"项目包文件完整性校验失败（SHA-256 不一致）：{norm}")
 
     return manifest
 
@@ -1072,6 +1556,16 @@ def compute_project_preview(
 
     # 5. 文档分组引用（仅元数据引用，绝不声称知识库原文已迁入）
     local_groups = local_state.get("doc_groups") or {}
+    # P2-6：构建本机 source -> local_group 反向索引，检测跨组重分配并预警。
+    source_to_local_group: dict[str, str] = {}
+    for lg_name, lg_info in local_groups.items():
+        if not isinstance(lg_info, dict):
+            continue
+        for src in lg_info.get("sources") or []:
+            s = str(src or "").strip()
+            if s:
+                source_to_local_group[s] = str(lg_name)
+
     for entry in pack_data.get("doc_groups") or []:
         gdata = normalize_doc_group_for_pack(
             entry["data"].get("name") or entry["meta"].get("name", ""),
@@ -1088,6 +1582,20 @@ def compute_project_preview(
             status = "conflict"
             local_sha = local["sha256"]
             reason = f"本机已有同名文档分组「{gname}」（含 {len(local['sources'])} 条引用），成员不同"
+        reassigned_sources: list[dict[str, str]] = []
+        for src in gdata["sources"]:
+            prev_group = source_to_local_group.get(src)
+            if prev_group and prev_group != gname:
+                reassigned_sources.append({"source": src, "from_group": prev_group})
+        if reassigned_sources:
+            preview_list = "、".join(
+                f"「{r['source']}」（原属「{r['from_group']}」）" for r in reassigned_sources[:5]
+            )
+            extra = f" 等 {len(reassigned_sources)} 份文档" if len(reassigned_sources) > 5 else ""
+            warnings.append(
+                f"文档分组「{gname}」包含当前归属其他本地分组的文档：{preview_list}{extra}；"
+                "导入后上述文档将从原分组移出并归入新分组。"
+            )
         items.append({
             "key": f"doc_group:{gname}",
             "kind": "doc_group",
@@ -1098,6 +1606,7 @@ def compute_project_preview(
             "local_sha256": local_sha,
             "conflict_reason": reason,
             "sources": gdata["sources"],
+            "reassigned_sources": reassigned_sources,
             "default_selected": status == "new",
             "default_action": "keep_local" if status == "conflict" else ("skip" if status == "identical" else "add"),
             "summary": f"文档分组引用（{len(gdata['sources'])} 份文档引用，不含原文）",
@@ -1112,7 +1621,10 @@ def compute_project_preview(
         tdata["template_id"] = tid
         pack_sha = canonical_sha256(tdata)
         local = local_tpls.get(tid)
+        # P2-5：记录 matched_local_id（涵盖同 ID 与同名不同 ID 冲突），供覆写时原地更新。
+        matched_local_id = ""
         if local is not None:
+            matched_local_id = tid
             local_sha = local["sha256"]
             if local_sha == pack_sha:
                 status, reason = "identical", ""
@@ -1122,6 +1634,7 @@ def compute_project_preview(
         elif tdata["title"] in local_tpls_by_title:
             other_id = local_tpls_by_title[tdata["title"]]
             other = local_tpls.get(other_id) or {}
+            matched_local_id = other_id
             local_sha = other.get("sha256", "")
             status = "conflict"
             reason = f"本机已有同名场景模板「{tdata['title']}」，内容或 ID 不同"
@@ -1135,6 +1648,7 @@ def compute_project_preview(
             "status": status,
             "pack_sha256": pack_sha,
             "local_sha256": local_sha,
+            "matched_local_id": matched_local_id,
             "conflict_reason": reason,
             "default_selected": status == "new",
             "default_action": "keep_local" if status == "conflict" else ("skip" if status == "identical" else "add"),
