@@ -19,4 +19,4 @@ version 字段与 README 的版本 badge 由本地脚本 tools/check_version.py
 静态解析对拍（不在版本库内），任何不一致即失败。改版本号只改本文件这一处。
 """
 
-__version__ = "5.3.6"
+__version__ = "5.3.7"
