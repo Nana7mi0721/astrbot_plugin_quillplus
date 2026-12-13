@@ -297,14 +297,19 @@ class QuillRetriever:
             logger.warning("[Quill Memory] get_core_memories 核心记忆获取失败: %s", e, exc_info=True)
             return []
 
-    async def log_chat_message(self, session_id: str, role: str, content: str):
+    async def log_chat_message(
+        self, session_id: str, role: str, content: str,
+        *, expected_generation: int | None = None,
+    ):
         """存储一条原始对话记录（在线程池中执行）"""
         if not self.memory_store or not session_id or not content:
             return
         if not getattr(self.config, 'rag_enable_chat_logging', True):
             return
         try:
-            await self.memory_store.log_message(session_id, role, content)
+            await self.memory_store.log_message(
+                session_id, role, content, expected_generation=expected_generation
+            )
         except Exception as e:
             # 底层 log_message 抛 StorageError（M3.2 D4）也在此吞掉：
             # 落日志失败不连累本轮对话（该放行放行），仅日志更详细。

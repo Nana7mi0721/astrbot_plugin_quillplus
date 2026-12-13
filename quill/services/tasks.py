@@ -155,7 +155,7 @@ class TaskRegistry:
             if rec is None or rec.finished_at is not None:
                 continue
             key = str(rec.key or "")
-            if key == sid or key.startswith(prefix) or f":{sid}:" in key or key.endswith(f":{sid}"):
+            if key == sid or key.startswith(prefix) or key.startswith(sid + ":"):
                 matched.append(rec)
         return matched
 

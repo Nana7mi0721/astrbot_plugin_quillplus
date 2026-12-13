@@ -495,3 +495,32 @@ def build_replay_view(payload: dict[str, Any]) -> dict[str, Any]:
         "dialogue_excerpt": dialogue,
         "usage_ref": meta.get("usage_ref") or {},
     }
+
+
+def validate_snapshot_setting(group: str, key: str, value: Any) -> str | None:
+    """P3-5：配置保存接口的 snapshot.* 后端范围校验（拒绝越界与 bool 伪装 int）。"""
+    if group != "snapshot":
+        return None
+    if key == "auto_on_scene_end":
+        if not isinstance(value, bool):
+            return "snapshot.auto_on_scene_end 必须是布尔值"
+        return None
+    bounds = {
+        "max_per_scope": (1, 200, "单会话手动存档上限"),
+        "max_bytes_mb": (1, 50, "单份存档压缩上限（MB）"),
+        "total_quota_mb": (10, 2048, "全实例存档总配额（MB）"),
+    }
+    if key not in bounds:
+        return None
+    lo, hi, label = bounds[key]
+    if isinstance(value, bool):
+        return f"{label}必须是整数"
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        return f"{label}必须是整数"
+    if isinstance(value, float) and num != value:
+        return f"{label}必须是整数"
+    if num < lo or num > hi:
+        return f"{label}需在 {lo}–{hi} 之间"
+    return None

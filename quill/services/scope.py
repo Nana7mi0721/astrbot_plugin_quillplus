@@ -35,6 +35,7 @@ class TurnContext:
     actor_id: str | None = None
     platform_instance_id: str = ""
     message_type: str = ""
+    session_generation: int | None = None
 
     @property
     def memory_session_id(self) -> str:

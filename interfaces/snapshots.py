@@ -393,14 +393,15 @@ class SnapshotService:
         recreated_convs = 0
         skipped_origins: list[str] = []
 
-        for entry in convs:
-            if not isinstance(entry, dict):
-                continue
+        # P1-3：存在待恢复宿主对话但 conversation_manager 缺失时不得静默标 completed，保留待恢复。
+        valid_convs = [e for e in convs if isinstance(e, dict) and str(e.get("umo") or "")]
+        if valid_convs and manager is None:
+            raise StorageError("宿主对话管理器暂不可用，读档保留在 state_done 阶段待恢复")
+
+        for entry in valid_convs:
             umo = str(entry.get("umo") or "")
-            if not umo:
-                continue
-            # 会话组场景绝不越权写已退组成员的物理会话
-            if is_group and umo not in cur_members:
+            # P2-3：无论会话组还是单会话，均严格校验 umo 归属当前作用域成员，绝不越权写其他会话
+            if umo not in cur_members:
                 skipped_origins.append(umo)
                 continue
             history = entry.get("history")
@@ -410,9 +411,6 @@ class SnapshotService:
             if is_group and umo in cur_members and cur_members[umo].get("epoch"):
                 bind_key = conversation_binding_key(scope_id, persona_id, cur_members[umo]["epoch"])
             target_cid = str(entry.get("cid") or "")
-
-            if manager is None:
-                continue
 
             # 核验原 cid 仍存在且归属该 umo；若已被宿主删除则新建并重绑
             active_cid = ""
@@ -433,6 +431,18 @@ class SnapshotService:
                     await manager.update_conversation(umo, new_cid, history=history)
                     active_cid = new_cid
                     recreated_convs += 1
+            else:
+                # P1-3：存档拍摄时角色尚无对话（cid=""、history=[]），读回时须清空现态已绑定的历史。
+                conv_map = await self.plugin.state_manager.get_persona_conv_map(umo)
+                live_cid = str(conv_map.get(bind_key) or "")
+                if live_cid:
+                    try:
+                        live_conv = await manager.get_conversation(umo, live_cid)
+                    except Exception:
+                        live_conv = None
+                    if live_conv is not None:
+                        await manager.update_conversation(umo, live_cid, history=[])
+                        restored_convs += 1
 
             if active_cid:
                 await self.plugin.state_manager.set_persona_conv(umo, bind_key, active_cid)
@@ -472,7 +482,7 @@ class SnapshotService:
         mem = getattr(self.plugin, "rag_memory_store", None)
         if mem is not None and hasattr(mem, "_cache"):
             mem._cache.clear()
-        wb = getattr(self.plugin, "worldbook_manager", None)
+        wb = getattr(self.plugin, "wb_manager", None)
         if wb is not None and hasattr(wb, "_rule_cache"):
             try:
                 wb._rule_cache.clear()
@@ -553,6 +563,9 @@ class SnapshotService:
             if phase == "conv_done":
                 members = [m["umo"] for m in self._member_origins(scope_id, origin_umo=origin_umo)]
                 self._clear_scope_caches(scope_id, persona_id, members)
+                # P1-6：撤销读档完成后标记原 auto_pre_load 已消费，防止后续误点无备份覆盖新剧情。
+                if kind == "undo_load":
+                    await self.store.mark_undo_consumed(snapshot_id, op_id)
                 await mem_store.update_operation(op_id, "completed", "completed")
                 phase = "completed"
 
@@ -593,66 +606,86 @@ class SnapshotService:
         validate_snapshot_target(target_payload, scope_id=t_scope, persona_id=t_persona)
 
         is_group = self._is_group(t_scope)
-        if is_group and expected_revision is not None:
-            cur_rev = self._group_revision(t_scope)
-            if int(expected_revision) != cur_rev:
-                raise ValueError("会话组已变更，请重新预览读档影响范围后再确认")
+        # P2-2：会话组读档必须显式传入 expected_revision，杜绝绕过防漂移校验。
+        if is_group and expected_revision is None:
+            raise ValueError("会话组读档必须传入 expected_revision（请先预览读档影响范围）")
+        if is_group and isinstance(expected_revision, bool):
+            raise ValueError("expected_revision 必须是整数")
 
         session_id = memory_session_key(t_scope, t_persona)
-        if not acquire_scope_barrier(t_scope):
-            raise ValueError("当前会话正在执行读档，请稍候")
+        from .operations import session_lock
+        # P0-1：与 operations.recover_operations/retry_operation 共用同一把按 session_id 索引的锁。
+        async with session_lock(session_id):
+            # P1-1：会话组读档挂起屏障前短持 admin_lock 执行 guard_idle 与修订号校验。
+            shared_scopes = getattr(self.plugin, "shared_scopes", None) if is_group else None
+            if is_group and shared_scopes is not None and hasattr(shared_scopes, "admin_lock"):
+                async with shared_scopes.admin_lock:
+                    if hasattr(shared_scopes, "guard_idle"):
+                        shared_scopes.guard_idle(t_scope)
+                    cur_rev = self._group_revision(t_scope)
+                    if int(expected_revision) != cur_rev:
+                        raise ValueError("会话组已变更，请重新预览读档影响范围后再确认")
+                    if not acquire_scope_barrier(t_scope):
+                        raise ValueError("当前会话正在执行读档，请稍候")
+            else:
+                if is_group:
+                    cur_rev = self._group_revision(t_scope)
+                    if int(expected_revision) != cur_rev:
+                        raise ValueError("会话组已变更，请重新预览读档影响范围后再确认")
+                if not acquire_scope_barrier(t_scope):
+                    raise ValueError("当前会话正在执行读档，请稍候")
 
-        try:
-            # Step 2: 排空在途后台任务
-            await self._drain_scope_tasks(t_scope, t_persona, timeout=15.0)
-
-            # 若存在未完成的同作用域挂起操作，拒绝覆盖，提示先恢复
-            pending = await mem_store.pending_operations(session_id=session_id)
-            if pending:
-                raise StorageError(
-                    "当前会话存在未完成的恢复操作，请先在任务页完成恢复后再读档",
-                    detail="pending_operation_exists",
-                )
-
-            # Step 3: 读档前强制先拍 auto_pre_load 撤销快照（失败则中止，原数据 0 修改）
-            op_kind = "undo_load" if is_undo else "load_snapshot"
-            undo_snap_id = None
-            if not is_undo:
-                undo_meta = await self.create_snapshot(
-                    t_scope,
-                    t_persona,
-                    origin_umo=origin_umo,
-                    kind="auto_pre_load",
-                    title=f"读档前自动备份（目标：{meta.get('title') or snapshot_id}）",
-                    note=f"执行读档 {snapshot_id} 前自动保存，用于撤销读档",
-                )
-                undo_snap_id = undo_meta["snapshot_id"]
-
-            op_payload = {
-                "scope_id": t_scope,
-                "persona_id": t_persona,
-                "origin_umo": str(origin_umo or t_scope),
-                "snapshot_id": meta["snapshot_id"],
-                "undo_snapshot_id": undo_snap_id,
-                "is_group": is_group,
-                "scope_revision": self._group_revision(t_scope) if is_group else 0,
-            }
-            op_id = await mem_store.begin_operation(op_kind, session_id, op_payload)
-
-            # 全程保持外层屏障不中断，避免读档中途放进并发请求
             try:
-                return await self.resume_operation({
-                    "operation_id": op_id,
-                    "kind": op_kind,
-                    "session_id": session_id,
-                    "phase": "registered",
-                    "payload": op_payload,
-                }, barrier_held=True)
-            except Exception as exc:
-                await mem_store.fail_operation(op_id, exc)
-                raise
-        finally:
-            release_scope_barrier(t_scope)
+                # Step 2: 排空在途后台任务
+                await self._drain_scope_tasks(t_scope, t_persona, timeout=15.0)
+
+                # 若存在未完成的同作用域挂起操作，拒绝覆盖，提示先恢复
+                pending = await mem_store.pending_operations(session_id=session_id)
+                if pending:
+                    raise StorageError(
+                        "当前会话存在未完成的恢复操作，请先在任务页完成恢复后再读档",
+                        detail="pending_operation_exists",
+                    )
+
+                # Step 3: 读档前强制先拍 auto_pre_load 撤销快照（失败则中止，原数据 0 修改）
+                op_kind = "undo_load" if is_undo else "load_snapshot"
+                undo_snap_id = None
+                if not is_undo:
+                    undo_meta = await self.create_snapshot(
+                        t_scope,
+                        t_persona,
+                        origin_umo=origin_umo,
+                        kind="auto_pre_load",
+                        title=f"读档前自动备份（目标：{meta.get('title') or snapshot_id}）",
+                        note=f"执行读档 {snapshot_id} 前自动保存，用于撤销读档",
+                    )
+                    undo_snap_id = undo_meta["snapshot_id"]
+
+                op_payload = {
+                    "scope_id": t_scope,
+                    "persona_id": t_persona,
+                    "origin_umo": str(origin_umo or t_scope),
+                    "snapshot_id": meta["snapshot_id"],
+                    "undo_snapshot_id": undo_snap_id,
+                    "is_group": is_group,
+                    "scope_revision": self._group_revision(t_scope) if is_group else 0,
+                }
+                op_id = await mem_store.begin_operation(op_kind, session_id, op_payload)
+
+                # 全程保持外层屏障不中断，避免读档中途放进并发请求
+                try:
+                    return await self.resume_operation({
+                        "operation_id": op_id,
+                        "kind": op_kind,
+                        "session_id": session_id,
+                        "phase": "registered",
+                        "payload": op_payload,
+                    }, barrier_held=True)
+                except Exception as exc:
+                    await mem_store.fail_operation(op_id, exc)
+                    raise
+            finally:
+                release_scope_barrier(t_scope)
 
     async def undo_load(
         self,

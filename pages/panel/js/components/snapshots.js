@@ -52,11 +52,23 @@ function _diffKindLabel(kind) {
 }
 
 let currentScope = null;
+let currentScopeKey = "";
 let snapshotItems = [];
 let latestQuota = null;
 let undoAvailable = false;
 let loadEpoch = 0;
 let replayEpoch = 0;
+let modalEpoch = 0;
+
+function _scopeKey(scope) {
+  if (!scope || !scope.scope_id) return "";
+  return `${scope.scope_id}::${scope.persona_id ?? ""}`;
+}
+
+function _isModalOpen() {
+  const scrim = $("#scrim");
+  return Boolean(scrim && scrim.classList.contains("is-open") && !scrim.classList.contains("is-closing"));
+}
 
 function _setHtml(selector, html) {
   const el = $(selector);
@@ -66,7 +78,10 @@ function _setHtml(selector, html) {
 function _scopeQuery(scope) {
   const p = new URLSearchParams();
   if (scope?.scope_id) p.set("scope_id", String(scope.scope_id));
-  if (scope?.persona_id != null && scope.persona_id !== "") p.set("persona_id", String(scope.persona_id));
+  // P2-5：默认空角色（persona_id=""）也必须显式传递，避免后端按全作用域混入异角色存档。
+  if (scope && scope.persona_id !== undefined && scope.persona_id !== null) {
+    p.set("persona_id", String(scope.persona_id));
+  }
   return p.toString();
 }
 
@@ -83,14 +98,20 @@ function _kindBadge(kind) {
   return `<span class="badge ${tone}">${esc(KIND_LABELS[kind] || kind || "存档")}</span>`;
 }
 
+function _resetDetailPanels() {
+  replayEpoch++;
+  _setHtml("#snapshotReplayView", `<div class="fs-13 t3">点击任意存档的「章节回放」可只读浏览当时场景、事实与对话摘要（不触发读档）。</div>`);
+  _setHtml("#snapshotDiffResult", `<div class="fs-13 t3">选择两份存档后点击「对比差异」查看变量、账本、线索与记忆变化。</div>`);
+}
+
 function _clearView(message = "请先在上方选择会话与角色范围。") {
+  currentScopeKey = "";
   snapshotItems = [];
   latestQuota = null;
   undoAvailable = false;
   _setHtml("#snapshotQuotaBar", `<span class="t3 fs-13">${esc(message)}</span>`);
   _setHtml("#snapshotListBody", `<tr><td colspan="5" class="t3 tc">${esc(message)}</td></tr>`);
-  _setHtml("#snapshotReplayView", `<div class="fs-13 t3">点击任意存档的「章节回放」可只读浏览当时场景、事实与对话摘要（不触发读档）。</div>`);
-  _setHtml("#snapshotDiffResult", `<div class="fs-13 t3">选择两份存档后点击「对比差异」查看变量、账本、线索与记忆变化。</div>`);
+  _resetDetailPanels();
   const undoBtn = $("#snapshotUndoBtn");
   if (undoBtn) undoBtn.disabled = true;
   const fromSel = $("#snapDiffFrom"), toSel = $("#snapDiffTo");
@@ -158,7 +179,13 @@ function _renderList(items) {
 }
 
 async function loadSnapshots(scope) {
+  const nextKey = _scopeKey(scope);
+  // P2-6：切换会话/角色作用域时立即清空旧回放与双档对比并递增 replayEpoch，防晚到响应串页。
+  if (nextKey !== currentScopeKey) {
+    _resetDetailPanels();
+  }
   currentScope = scope || null;
+  currentScopeKey = nextKey;
   if (!currentScope || !currentScope.scope_id) {
     _clearView();
     return;
@@ -191,6 +218,7 @@ function openSnapshotCreateModal() {
     showToast("请先在上方选择会话与角色范围", "warning");
     return;
   }
+  modalEpoch++;
   S._modalState = { type: "snapshot-create", scope: currentScope };
   $("#modalTitle").textContent = "新建剧情存档";
   $("#modalSaveBtn").textContent = "创建存档";
@@ -285,8 +313,8 @@ async function runSnapshotDiff(btn) {
           + `</div>`
           + `<div class="cfg-cols">`
           + `<div class="result-card"><div class="cfg-field-label mb-1">状态变量变化</div>${varsHtml}</div>`
-          + `<div class="result-card"><div class="cfg-field-label mb-1">记忆变更明细</div><div class="fs-12">新增 ${mem.added_total ?? 0} · 移除 ${mem.removed_total ?? 0} · 内容/状态修改 ${mem.modified_total ?? 0}</div></div>`
-          + `<div class="result-card"><div class="cfg-field-label mb-1">账本事件变化</div><div class="fs-12">新增 ${led.added_total ?? 0} · 移除 ${led.removed_total ?? 0} · 状态/内容变化 ${led.changed_total ?? 0}</div></div>`
+          + `<div class="result-card"><div class="cfg-field-label mb-1">记忆变更明细</div><div class="fs-12">新增 ${Number(mem.added_total) || 0} · 移除 ${Number(mem.removed_total) || 0} · 内容/状态修改 ${Number(mem.modified_total) || 0}</div></div>`
+          + `<div class="result-card"><div class="cfg-field-label mb-1">账本事件变化</div><div class="fs-12">新增 ${Number(led.added_total) || 0} · 移除 ${Number(led.removed_total) || 0} · 状态/内容变化 ${Number(led.changed_total) || 0}</div></div>`
           + `<div class="result-card"><div class="cfg-field-label mb-1">场景与线索变化</div>${scHtml}${clHtml}</div>`
           + `</div>`
       );
@@ -305,7 +333,7 @@ function _renderPreviewBody(preview, heading) {
   const irrev = (preview.irreversible_external_items || []).map(item => `<li>${esc(item)}</li>`).join("");
   return `<div class="mb-3"><b>${esc(heading)}</b>：${esc(snap.title || snap.snapshot_id)} <span class="mono fs-12 t3">${esc(snap.snapshot_id || "")}</span></div>`
     + `<div class="row-wrap mb-3">`
-    + `<span class="badge badge--off">受影响入口：${(preview.affected_origins || []).length} 个</span>`
+    + `<span class="badge badge--off">受影响入口：${Number((preview.affected_origins || []).length) || 0} 个</span>`
     + `<span class="badge badge--off">记忆 ${fmtDelta(delta.memories)}（核心 ${fmtDelta(delta.core_memories)}）</span>`
     + `<span class="badge badge--off">账本 ${fmtDelta(delta.ledger_events)}</span>`
     + `<span class="badge badge--off">场景 ${fmtDelta(delta.scenes)}</span>`
@@ -319,6 +347,9 @@ function _renderPreviewBody(preview, heading) {
 async function openSnapshotLoadWizard(el) {
   const id = el?.dataset?.id || "";
   if (!id || !currentScope?.scope_id) return;
+  const epoch = ++modalEpoch;
+  const scopeSnap = { scope_id: currentScope.scope_id, persona_id: currentScope.persona_id || "" };
+  S._modalState = null;
   $("#modalTitle").textContent = "读档影响预览";
   $("#modalBody").innerHTML = '<div class="fs-13 t3">正在计算当前运行态与目标存档的差异…</div>';
   $("#modalSaveBtn").hidden = true;
@@ -326,20 +357,22 @@ async function openSnapshotLoadWizard(el) {
   try {
     const preview = await apiPost("/snapshots/preview-load", {
       snapshot_id: id,
-      scope_id: currentScope.scope_id,
-      persona_id: currentScope.persona_id || "",
+      scope_id: scopeSnap.scope_id,
+      persona_id: scopeSnap.persona_id,
     });
+    if (epoch !== modalEpoch || !_isModalOpen()) return;
     S._modalState = {
       type: "snapshot-load",
       snapshot_id: id,
-      scope_id: currentScope.scope_id,
-      persona_id: currentScope.persona_id || "",
+      scope_id: scopeSnap.scope_id,
+      persona_id: scopeSnap.persona_id,
       expected_revision: preview.expected_revision,
     };
     $("#modalBody").innerHTML = _renderPreviewBody(preview, "目标存档");
     $("#modalSaveBtn").textContent = "确认读档";
     $("#modalSaveBtn").hidden = false;
   } catch (err) {
+    if (epoch !== modalEpoch || !_isModalOpen()) return;
     $("#modalBody").innerHTML = `<div class="fs-13 t-danger">生成预览失败：${esc(err.message)}</div>`;
     showToast(`读档预览失败：${err.message}`, "error");
   }
@@ -347,26 +380,31 @@ async function openSnapshotLoadWizard(el) {
 
 async function openSnapshotUndoWizard() {
   if (!currentScope?.scope_id) return;
+  const epoch = ++modalEpoch;
+  const scopeSnap = { scope_id: currentScope.scope_id, persona_id: currentScope.persona_id || "" };
+  S._modalState = null;
   $("#modalTitle").textContent = "撤销上次读档预览";
   $("#modalBody").innerHTML = '<div class="fs-13 t3">正在读取读档前自动备份…</div>';
   $("#modalSaveBtn").hidden = true;
   openModal();
   try {
     const preview = await apiPost("/snapshots/undo-load", {
-      scope_id: currentScope.scope_id,
-      persona_id: currentScope.persona_id || "",
+      scope_id: scopeSnap.scope_id,
+      persona_id: scopeSnap.persona_id,
       preview: true,
     });
+    if (epoch !== modalEpoch || !_isModalOpen()) return;
     S._modalState = {
       type: "snapshot-undo",
-      scope_id: currentScope.scope_id,
-      persona_id: currentScope.persona_id || "",
+      scope_id: scopeSnap.scope_id,
+      persona_id: scopeSnap.persona_id,
       expected_revision: preview.expected_revision,
     };
     $("#modalBody").innerHTML = _renderPreviewBody(preview, "撤销恢复至读档前备份");
     $("#modalSaveBtn").textContent = "确认撤销读档";
     $("#modalSaveBtn").hidden = false;
   } catch (err) {
+    if (epoch !== modalEpoch || !_isModalOpen()) return;
     $("#modalBody").innerHTML = `<div class="fs-13 t-danger">无法预览撤销读档：${esc(err.message)}</div>`;
     showToast(`撤销预览失败：${err.message}`, "error");
   }
@@ -375,58 +413,63 @@ async function openSnapshotUndoWizard() {
 async function confirmSnapshotModal(onReloadWorkspace) {
   const st = S._modalState;
   if (!st) return;
-  if (st.type === "snapshot-create") {
-    const title = ($("#snapCreateTitle")?.value || "").trim();
-    const note = ($("#snapCreateNote")?.value || "").trim();
-    try {
-      await apiPost("/snapshots/create", {
-        scope_id: st.scope.scope_id,
-        persona_id: st.scope.persona_id || "",
-        title,
-        note,
-      });
-      closeModal();
-      showToast("存档已创建（SHA-256 校验通过）", "success");
-      await loadSnapshots(currentScope);
-    } catch (err) {
-      showToast(`创建存档失败：${err.message}`, "error");
+  const btn = $("#modalSaveBtn");
+  const busyText = st.type === "snapshot-create" ? "创建中…"
+    : st.type === "snapshot-load" ? "读档中…" : "撤销中…";
+  return withBusy(btn, busyText, async () => {
+    if (st.type === "snapshot-create") {
+      const title = ($("#snapCreateTitle")?.value || "").trim();
+      const note = ($("#snapCreateNote")?.value || "").trim();
+      try {
+        await apiPost("/snapshots/create", {
+          scope_id: st.scope.scope_id,
+          persona_id: st.scope.persona_id || "",
+          title,
+          note,
+        });
+        closeModal();
+        showToast("存档已创建（SHA-256 校验通过）", "success");
+        await loadSnapshots(currentScope);
+      } catch (err) {
+        showToast(`创建存档失败：${err.message}`, "error");
+      }
+      return;
     }
-    return;
-  }
-  if (st.type === "snapshot-load") {
-    try {
-      await apiPost("/snapshots/load", {
-        snapshot_id: st.snapshot_id,
-        scope_id: st.scope_id,
-        persona_id: st.persona_id,
-        expected_revision: st.expected_revision,
-        confirm: true,
-      });
-      closeModal();
-      showToast("读档已完成，已保留读档前自动撤销备份", "success");
-      await loadSnapshots(currentScope);
-      if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
-    } catch (err) {
-      showToast(`读档失败：${err.message}`, "error");
+    if (st.type === "snapshot-load") {
+      try {
+        await apiPost("/snapshots/load", {
+          snapshot_id: st.snapshot_id,
+          scope_id: st.scope_id,
+          persona_id: st.persona_id,
+          expected_revision: st.expected_revision,
+          confirm: true,
+        });
+        closeModal();
+        showToast("读档已完成，已保留读档前自动撤销备份", "success");
+        if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
+        else await loadSnapshots(currentScope);
+      } catch (err) {
+        showToast(`读档失败：${err.message}`, "error");
+      }
+      return;
     }
-    return;
-  }
-  if (st.type === "snapshot-undo") {
-    try {
-      await apiPost("/snapshots/undo-load", {
-        scope_id: st.scope_id,
-        persona_id: st.persona_id,
-        expected_revision: st.expected_revision,
-        confirm: true,
-      });
-      closeModal();
-      showToast("已撤销上次读档并恢复读档前全部数据", "success");
-      await loadSnapshots(currentScope);
-      if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
-    } catch (err) {
-      showToast(`撤销读档失败：${err.message}`, "error");
+    if (st.type === "snapshot-undo") {
+      try {
+        await apiPost("/snapshots/undo-load", {
+          scope_id: st.scope_id,
+          persona_id: st.persona_id,
+          expected_revision: st.expected_revision,
+          confirm: true,
+        });
+        closeModal();
+        showToast("已撤销上次读档并恢复读档前全部数据", "success");
+        if (typeof onReloadWorkspace === "function") await onReloadWorkspace();
+        else await loadSnapshots(currentScope);
+      } catch (err) {
+        showToast(`撤销读档失败：${err.message}`, "error");
+      }
     }
-  }
+  });
 }
 
 function deleteSnapshot(el) {

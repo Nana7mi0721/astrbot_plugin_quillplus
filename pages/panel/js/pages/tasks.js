@@ -1,6 +1,6 @@
 /* M3 长任务面板：只轮询真实路由，离开页面即停止轮询。 */
 import { api, apiPost } from "../api.js";
-import { $, esc, formatSessionId } from "../utils.js";
+import { $, esc, formatSessionId, withBusy } from "../utils.js";
 import { sandboxConfirm, showToast } from "../components/feedback.js";
 import { fetchOriginRows, fillOriginSelect, originDisplayName, readSelectOrManual } from "../components/sessioncatalog.js";
 import {
@@ -118,16 +118,18 @@ export function cancelTask(taskId) {
     catch (error) { showToast(error.message); }
   }, false, "", { title: "取消后台任务", okText: "确认取消" });
 }
-export async function retryOperation(opId) {
+export async function retryOperation(opId, btn) {
   if (!opId) return;
-  try {
-    await apiPost("operations/retry", { operation_id: opId });
-    showToast("中断操作已恢复完成", "success");
-    await loadTasks();
-  } catch (error) {
-    showToast(`重试恢复失败：${error.message}`, "error");
-    await refreshStorage();
-  }
+  return withBusy(btn, "重试中…", async () => {
+    try {
+      await apiPost("operations/retry", { operation_id: opId });
+      showToast("中断操作已恢复完成", "success");
+      await loadTasks();
+    } catch (error) {
+      showToast(`重试恢复失败：${error.message}`, "error");
+      await refreshStorage();
+    }
+  });
 }
 export async function inspectScope() {
   const umo = readSelectOrManual($("#scope-umo"), $("#scope-umo-manual"));

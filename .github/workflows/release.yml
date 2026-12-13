@@ -171,8 +171,8 @@ jobs:
           TAG="${{ steps.vars.outputs.tag }}"
           ZIP_NAME="astrbot_plugin_quillplus_${TAG}.zip"
           # 与 v5.3.3 手工发布的 zip 保持同一规则：顶层带插件目录前缀，
-          # 排除 .github 与 .gitignore（git archive 只含被追踪文件，__pycache__ 等天然不在内）。
-          git archive --format=zip --prefix=astrbot_plugin_quillplus/ -o "$ZIP_NAME" HEAD -- . ':(exclude).github' ':(exclude).gitignore'
+          # 排除 .github、.gitignore 与内部代理规范 AGENT.md（git archive 只含被追踪文件）。
+          git archive --format=zip --prefix=astrbot_plugin_quillplus/ -o "$ZIP_NAME" HEAD -- . ':(exclude).github' ':(exclude).gitignore' ':(exclude)AGENT.md'
           echo "zip_name=$ZIP_NAME" >> "$GITHUB_OUTPUT"
           ls -lh "$ZIP_NAME"
 

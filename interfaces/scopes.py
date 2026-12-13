@@ -54,6 +54,16 @@ async def freeze_turn(plugin, event, *, recover=True, refresh=False) -> TurnCont
             and turn.scope_id == existing.scope_id \
             and turn.scope_revision == existing.scope_revision:
         turn = replace(existing)
+    # P1-1/P1-2：记录冻结时刻的 session_generations 与作用域读档世代，供在途回复与短写任务守卫。
+    mem_store = getattr(plugin, "rag_memory_store", None)
+    if mem_store is not None and hasattr(mem_store, "get_session_generation") and getattr(mem_store, "_readable", False):
+        try:
+            gen = await mem_store.get_session_generation(turn.memory_session_id)
+            turn = replace(turn, session_generation=gen)
+        except Exception:
+            pass
+    from .request_guard import scope_epoch
+    event.set_extra("_quill_scope_epoch", scope_epoch(turn.scope_id))
     member=plugin.scope_resolver.memberships.get(origin.umo)
     if member and member['origin_key']==origin.key:
         event.set_extra('_quill_member_epoch',member['epoch'])

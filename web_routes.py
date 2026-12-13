@@ -960,6 +960,10 @@ class QuillRoutes:
         message = validate_narrative_setting(group, key, value)
         if message:
             return error_response(message, status_code=400)
+        from .quill.services.snapshot import validate_snapshot_setting
+        message = validate_snapshot_setting(group, key, value)
+        if message:
+            return error_response(message, status_code=400)
         if (group, key) == ("usage", "prices_json"):
             from .quill.services.usage import validate_prices
             message = validate_prices(value)
@@ -988,6 +992,7 @@ class QuillRoutes:
 
         from .quill.services.usage import validate_usage_setting, validate_prices
         from .quill.services.narrative import validate_narrative_setting
+        from .quill.services.snapshot import validate_snapshot_setting
         seen: set[tuple[str, str]] = set()
         filtered_updates: list[dict] = []
         for item in updates:
@@ -1004,6 +1009,9 @@ class QuillRoutes:
             if message:
                 return error_response(message, status_code=400)
             message = validate_narrative_setting(*pair, item.get("value"))
+            if message:
+                return error_response(message, status_code=400)
+            message = validate_snapshot_setting(*pair, item.get("value"))
             if message:
                 return error_response(message, status_code=400)
             if pair == ("usage", "prices_json"):
@@ -2255,8 +2263,8 @@ class QuillRoutes:
                         )
                         res["milestone_snapshot"] = milestone
                     except Exception as snap_exc:
-                        logger.warning("[Quill Snapshot] 场景里程碑自动存档失败: %s", snap_exc)
-                        res["milestone_warning"] = str(snap_exc)
+                        logger.warning("[Quill Snapshot] 场景里程碑自动存档失败: %s", snap_exc, exc_info=True)
+                        res["milestone_warning"] = f"场景里程碑自动存档失败（{type(snap_exc).__name__}）"
             return res
 
         return await self._narrative_call(end)
@@ -2286,21 +2294,49 @@ class QuillRoutes:
             return None, error_response("存档服务暂不可用，请检查记忆库状态", status_code=503)
         return svc, None
 
+    @staticmethod
+    def _parse_expected_revision(raw):
+        """P2-7：解析 expected_revision，显式拒绝 bool 伪装成 0/1。"""
+        if raw is None:
+            return None, None
+        if isinstance(raw, bool):
+            return None, error_response("expected_revision 必须是整数", status_code=400)
+        try:
+            val = int(raw)
+            if isinstance(raw, float) and val != raw:
+                raise ValueError()
+            return val, None
+        except (TypeError, ValueError):
+            return None, error_response("expected_revision 必须是整数", status_code=400)
+
+    @staticmethod
+    def _snapshot_value_error(exc: ValueError):
+        """P2-7：统一存档端点 ValueError 的 404 / 409 / 400 状态码语义。"""
+        msg = str(exc)
+        if "未找到" in msg:
+            return error_response(msg, status_code=404)
+        if any(k in msg for k in ("正在执行读档", "正在生成", "已变更", "引用", "显式确认")):
+            return error_response(msg, status_code=409)
+        return error_response(msg, status_code=400)
+
     @_api_handler
     async def snapshots_list(self):
         svc, err = self._snapshot_svc()
         if err:
             return err
         scope_id = (request.query.get("scope_id") or "").strip() or None
-        persona_id = request.query.get("persona_id")
-        persona_id = persona_id.strip() if isinstance(persona_id, str) and persona_id.strip() else None
+        # P2-5：区分省略 persona_id（None，全角色）与显式 persona_id=""（默认无卡角色）。
+        raw_pid = request.query.get("persona_id")
+        persona_id = raw_pid.strip() if isinstance(raw_pid, str) else None
         try:
             limit = int(request.query.get("limit", 100))
             offset = int(request.query.get("offset", 0))
             data = await svc.list_snapshots(scope_id, persona_id, limit=limit, offset=offset)
             return json_response({"status": "ok", "data": data})
         except ValueError as exc:
-            return error_response(str(exc), status_code=400)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] list 失败: %s", exc, exc_info=True)
             return error_response(f"读取存档列表失败: {type(exc).__name__}", status_code=500)
@@ -2325,7 +2361,9 @@ class QuillRoutes:
             )
             return json_response({"status": "ok", "data": {"snapshot": meta}})
         except ValueError as exc:
-            return error_response(str(exc), status_code=400)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] create 失败: %s", exc, exc_info=True)
             return error_response(f"创建存档失败: {type(exc).__name__}", status_code=500)
@@ -2342,7 +2380,9 @@ class QuillRoutes:
             meta = await svc.get_detail(snapshot_id)
             return json_response({"status": "ok", "data": {"snapshot": meta}})
         except ValueError as exc:
-            return error_response(str(exc), status_code=404 if "未找到" in str(exc) else 400)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
 
     @_api_handler
     async def snapshots_replay(self):
@@ -2356,7 +2396,9 @@ class QuillRoutes:
             replay = await svc.get_replay(snapshot_id)
             return json_response({"status": "ok", "data": replay})
         except ValueError as exc:
-            return error_response(str(exc), status_code=404 if "未找到" in str(exc) else 400)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] replay 失败: %s", exc, exc_info=True)
             return error_response(f"加载回放视图失败: {type(exc).__name__}", status_code=500)
@@ -2374,7 +2416,9 @@ class QuillRoutes:
             diff = await svc.get_diff(from_id, to_id)
             return json_response({"status": "ok", "data": diff})
         except ValueError as exc:
-            return error_response(str(exc), status_code=400)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] diff 失败: %s", exc, exc_info=True)
             return error_response(f"对比存档失败: {type(exc).__name__}", status_code=500)
@@ -2398,7 +2442,9 @@ class QuillRoutes:
             )
             return json_response({"status": "ok", "data": preview})
         except ValueError as exc:
-            return error_response(str(exc), status_code=400)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] preview-load 失败: %s", exc, exc_info=True)
             return error_response(f"生成读档预览失败: {type(exc).__name__}", status_code=500)
@@ -2418,12 +2464,9 @@ class QuillRoutes:
         persona_id = data.get("persona_id")
         persona_id = str(persona_id).strip() if persona_id is not None else None
         origin_umo = str(data.get("origin_umo") or "").strip() or None
-        expected_rev = data.get("expected_revision")
-        if expected_rev is not None:
-            try:
-                expected_rev = int(expected_rev)
-            except (TypeError, ValueError):
-                return error_response("expected_revision 必须是整数", status_code=400)
+        expected_rev, rev_err = self._parse_expected_revision(data.get("expected_revision"))
+        if rev_err:
+            return rev_err
         try:
             res = await svc.load_snapshot(
                 snapshot_id,
@@ -2434,14 +2477,14 @@ class QuillRoutes:
             )
             return json_response({"status": "ok", "data": res})
         except ValueError as exc:
-            msg = str(exc)
-            code = 409 if ("正在执行读档" in msg or "已变更" in msg) else 400
-            return error_response(msg, status_code=code)
-        except TimeoutError as exc:
-            return error_response(str(exc), status_code=409)
+            return self._snapshot_value_error(exc)
+        except TimeoutError:
+            return error_response("等待作用域后台任务退出超时，已中止读档", status_code=409)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] load 失败: %s", exc, exc_info=True)
-            return error_response(f"读档执行失败: {exc}", status_code=500)
+            return error_response(f"读档执行失败: {type(exc).__name__}", status_code=500)
 
     @_api_handler
     async def snapshots_undo_load(self):
@@ -2457,12 +2500,9 @@ class QuillRoutes:
         if not preview_only and data.get("confirm") is not True:
             return error_response("执行撤销读档必须传入 confirm=true（或先传 preview=true 预览）", status_code=400)
         origin_umo = str(data.get("origin_umo") or "").strip() or None
-        expected_rev = data.get("expected_revision")
-        if expected_rev is not None:
-            try:
-                expected_rev = int(expected_rev)
-            except (TypeError, ValueError):
-                return error_response("expected_revision 必须是整数", status_code=400)
+        expected_rev, rev_err = self._parse_expected_revision(data.get("expected_revision"))
+        if rev_err:
+            return rev_err
         try:
             res = await svc.undo_load(
                 scope_id, persona_id,
@@ -2470,14 +2510,14 @@ class QuillRoutes:
             )
             return json_response({"status": "ok", "data": res})
         except ValueError as exc:
-            msg = str(exc)
-            code = 409 if ("正在执行读档" in msg or "已变更" in msg) else 400
-            return error_response(msg, status_code=code)
-        except TimeoutError as exc:
-            return error_response(str(exc), status_code=409)
+            return self._snapshot_value_error(exc)
+        except TimeoutError:
+            return error_response("等待作用域后台任务退出超时，已中止撤销读档", status_code=409)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] undo-load 失败: %s", exc, exc_info=True)
-            return error_response(f"撤销读档失败: {exc}", status_code=500)
+            return error_response(f"撤销读档失败: {type(exc).__name__}", status_code=500)
 
     @_api_handler
     async def snapshots_delete(self):
@@ -2495,9 +2535,9 @@ class QuillRoutes:
             )
             return json_response({"status": "ok", "data": res})
         except ValueError as exc:
-            msg = str(exc)
-            code = 409 if ("引用" in msg or "显式确认" in msg) else 400
-            return error_response(msg, status_code=code)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Snapshot] delete 失败: %s", exc, exc_info=True)
             return error_response(f"删除存档失败: {type(exc).__name__}", status_code=500)
@@ -2514,10 +2554,12 @@ class QuillRoutes:
             res = await retry_operation(self.plugin, op_id)
             return json_response({"status": "ok", "data": res})
         except ValueError as exc:
-            return error_response(str(exc), status_code=404 if "未找到" in str(exc) else 400)
+            return self._snapshot_value_error(exc)
+        except QuillError:
+            raise
         except Exception as exc:
             logger.error("[Quill Recovery] 手动重试操作 %s 失败: %s", op_id, exc, exc_info=True)
-            return error_response(f"重试恢复失败: {exc}", status_code=500)
+            return error_response(f"重试恢复失败: {type(exc).__name__}", status_code=500)
 
     # ── Provider List ─────────────────────────────────────────
 

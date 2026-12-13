@@ -580,9 +580,27 @@ class MemoryStore:
                 (json.dumps(payload, ensure_ascii=False), operation_id))
         await self._exec_tx(fail)
 
-    async def update_core_memory(self, session_id: str, new_traits: str, crucial_facts: str):
+    async def get_session_generation(self, session_id: str) -> int:
+        """读取指定 session_id 的当前世代号（不存在时返回 0）。"""
+        row = await self._exec_fetchone(
+            "SELECT generation FROM session_generations WHERE session_id=?",
+            (str(session_id or ""),),
+        )
+        return int(row[0]) if row and row[0] is not None else 0
+
+    async def update_core_memory(
+        self, session_id: str, new_traits: str, crucial_facts: str,
+        *, expected_generation: int | None = None,
+    ) -> bool:
         core_content = json.dumps({"traits": new_traits, "facts": crucial_facts}, ensure_ascii=False)
         async def update(connection):
+            if expected_generation is not None:
+                gen_row = await (await connection.execute(
+                    "SELECT generation FROM session_generations WHERE session_id=?",
+                    (session_id,))).fetchone()
+                cur_gen = int(gen_row[0]) if gen_row and gen_row[0] is not None else 0
+                if cur_gen != int(expected_generation):
+                    return False
             row = await (await connection.execute(
                 "SELECT id FROM memories WHERE session_id=? AND is_core=1 AND length(vector)=0 ORDER BY id LIMIT 1",
                 (session_id,))).fetchone()
@@ -603,7 +621,8 @@ class MemoryStore:
             await connection.execute(
                 "UPDATE knowledge_pages SET freshness_status='stale',"
                 "updated_at=CURRENT_TIMESTAMP WHERE session_id=?", (session_id,))
-        await self._exec_tx(update)
+            return True
+        return bool(await self._exec_tx(update))
 
     # ── M6：分层记忆治理 / 知识页 / 暖场标记 ─────────────────────────
     _MEMORY_STATUSES = ("active", "stale", "superseded", "expired", "archived")
@@ -1754,22 +1773,47 @@ class MemoryStore:
             return []
 
 
-    async def log_message(self, session_id: str, role: str, content: str):
+    async def log_message(
+        self, session_id: str, role: str, content: str,
+        *, expected_generation: int | None = None,
+    ) -> bool:
         """记录一条原始对话（D4：底层失败抛 StorageError，类别 add；
         聊天链路调用方 log_chat_message 保留「落日志失败不连累对话」的降级）。"""
         if not session_id or not content or not content.strip():
-            return
+            return False
         if role not in ("user", "assistant"):
-            return
+            return False
         try:
             turn = current_turn()
             record_id = (turn.turn_id + ":" + role) if turn and turn.memory_session_id == session_id else uuid4().hex
+            params = (
+                session_id, role, content[:2000], record_id,
+                turn.origin_umo if turn else None,
+                turn.turn_id if turn else None,
+                turn.actor_id if turn else None,
+            )
+            if expected_generation is not None:
+                async def _guarded_insert(conn):
+                    gen_row = await (await conn.execute(
+                        "SELECT generation FROM session_generations WHERE session_id=?",
+                        (session_id,),
+                    )).fetchone()
+                    cur_gen = int(gen_row[0]) if gen_row and gen_row[0] is not None else 0
+                    if cur_gen != int(expected_generation):
+                        return False
+                    await conn.execute(
+                        """INSERT INTO chat_logs(session_id,role,content,record_id,origin_ref,turn_id,actor_id)
+                           VALUES(?,?,?,?,?,?,?) ON CONFLICT(record_id) DO NOTHING""",
+                        params,
+                    )
+                    return True
+                return bool(await self._exec_tx(_guarded_insert))
             await self._exec_write(
                 """INSERT INTO chat_logs(session_id,role,content,record_id,origin_ref,turn_id,actor_id)
                    VALUES(?,?,?,?,?,?,?) ON CONFLICT(record_id) DO NOTHING""",
-                (session_id,role,content[:2000],record_id,
-                 turn.origin_umo if turn else None,turn.turn_id if turn else None,turn.actor_id if turn else None)
+                params,
             )
+            return True
         except Exception as e:
             note_storage_error("add", e)
             raise StorageError(

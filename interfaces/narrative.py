@@ -180,8 +180,10 @@ class NarrativeService:
                 if task_id:
                     self._inflight.pop(task_id, None)
 
+        # P1-2：规范任务 key 带 scope_id::persona_id 前缀，确保 TaskRegistry.cancel_and_await_scope 可匹配并排空。
+        task_key = f"{turn.scope_id}::{turn.persona_id}:{turn.turn_id}"
         record, reused = self.plugin._start_task(
-            "ledger_extract", turn.turn_id, extract)
+            "ledger_extract", task_key, extract)
         if not reused and getattr(record, "task_id", ""):
             self._inflight[record.task_id] = (turn.scope_id, turn.persona_id)
         return {"status": "reused" if reused else "started",

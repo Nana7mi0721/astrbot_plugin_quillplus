@@ -808,11 +808,12 @@ class StateManager:
                 state.persona_vars = {}
             state.persona_vars[persona_id] = clean_bucket
             state.persona_vars_schema = 1
-            state.status_bar_mode = status_bar_mode
-            state.stream_mode = stream_mode
-            # 若当前选中的正是被恢复的角色，同步投影顶层兼容字段
+            # 若当前选中的正是被恢复的角色，同步投影顶层兼容字段（含作用域模式；
+            # P2-3：从面板恢复非当前活跃角色的存档时，不得误覆盖当前活跃角色的状态栏/流式模式）。
             if (state.persona_id or "") == persona_id or not state.persona_id:
                 state.persona_id = persona_id
+                state.status_bar_mode = status_bar_mode
+                state.stream_mode = stream_mode
                 state.session_vars = copy.deepcopy(clean_bucket["session_vars"])
                 state.round_count = int(clean_bucket["round_count"] or 0)
                 state.quill_rounds = int(clean_bucket["quill_rounds"] or 0)

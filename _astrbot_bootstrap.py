@@ -30,10 +30,11 @@ from __future__ import annotations
 import os
 import sys
 
-# 常见的 AstrBot 安装位置，按优先级排列
+# 常见的 AstrBot 安装位置，按优先级排列（优先读环境变量 ASTRBOT_APP / ASTRBOT_ROOT）
 _CANDIDATES = (
     os.environ.get("ASTRBOT_APP", ""),
-    r"D:\Program\AstrBot\backend\app",
+    os.path.join(os.environ.get("ASTRBOT_ROOT", ""), "backend", "app")
+    if os.environ.get("ASTRBOT_ROOT") else "",
     "/opt/AstrBot/backend/app",
 )
 

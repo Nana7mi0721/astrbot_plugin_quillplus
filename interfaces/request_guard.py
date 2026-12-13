@@ -7,14 +7,34 @@ import hashlib
 
 # M10 作用域级写屏障：仅阻断正在执行读档/撤销读档的目标 scope_id，绝不阻塞全局会话。
 scope_barriers: set[str] = set()
+# M10 单作用域重置/读档世代号：仅在获取写屏障、读档、清理或重置时单调递增，
+# 用于拦截在途 LLM 响应与短写后台任务在读档后脏写回库（不因普通记忆写入误报）。
+_scope_epochs: dict[str, int] = {}
+
+
+def scope_epoch(scope_id: str) -> int:
+    """读取目标作用域当前的读档/重置世代号。"""
+    sid = str(scope_id or "").strip()
+    return int(_scope_epochs.get(sid, 0)) if sid else 0
+
+
+def bump_scope_epoch(scope_id: str) -> int:
+    """递增目标作用域的读档/重置世代号（读档/撤销/清理/重置时调用）。"""
+    sid = str(scope_id or "").strip()
+    if not sid:
+        return 0
+    nxt = _scope_epochs.get(sid, 0) + 1
+    _scope_epochs[sid] = nxt
+    return nxt
 
 
 def acquire_scope_barrier(scope_id: str) -> bool:
-    """获取单作用域写屏障；已被占用时返回 False。"""
+    """获取单作用域写屏障并递增作用域世代；已被占用时返回 False。"""
     sid = str(scope_id or "").strip()
     if not sid or sid in scope_barriers:
         return False
     scope_barriers.add(sid)
+    bump_scope_epoch(sid)
     return True
 
 

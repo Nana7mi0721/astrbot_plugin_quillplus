@@ -14,6 +14,11 @@ from ..quill.core.errors import StorageError
 _locks = weakref.WeakValueDictionary()
 
 
+def session_lock(session_id: str) -> asyncio.Lock:
+    """按 session_id 共享同一把互斥锁，供 operations 恢复与 SnapshotService 读档协同串行化。"""
+    return _locks.setdefault(str(session_id), asyncio.Lock())
+
+
 async def _resume(plugin, operation):
     store = plugin.rag_memory_store
     payload = operation["payload"]
@@ -33,6 +38,8 @@ async def _resume(plugin, operation):
         raise StorageError("存在不受支持的待恢复操作，已保留记录")
     counts = payload.get("counts") or {"memories": 0, "chat_logs": 0}
     if phase == "registered":
+        from .request_guard import bump_scope_epoch
+        bump_scope_epoch(scope)
         narrative_service = getattr(plugin, "narrative_service", None)
         if narrative_service is not None and hasattr(narrative_service, "cancel_scope"):
             narrative_service.cancel_scope(scope, persona)
@@ -64,12 +71,21 @@ async def recover_operations(plugin, *, scope_id=None):
     store = getattr(plugin, "rag_memory_store", None)
     if store is None or not getattr(store, "_writable", False):
         return
+    from .request_guard import is_scope_blocked
     pending = await store.pending_operations(scope_id=scope_id)
     blocked = 0
     for operation in pending:
+        op_scope = str((operation.get("payload") or {}).get("scope_id") or "")
+        # P0-1：目标作用域正在执行读档屏障时直接跳过，绝不尝试抢占或将其标为 failed。
+        if op_scope and is_scope_blocked(op_scope):
+            blocked += 1
+            continue
         key = operation["session_id"]
-        lock = _locks.setdefault(key, asyncio.Lock())
+        lock = session_lock(key)
         async with lock:
+            if op_scope and is_scope_blocked(op_scope):
+                blocked += 1
+                continue
             # 并发恢复者必须重读阶段，不能拿过期 registered 状态再次清日志。
             latest = next(iter(await store.pending_operations(operation_id=operation['operation_id'])), None)
             if latest:
@@ -98,7 +114,11 @@ async def retry_operation(plugin, operation_id: str) -> dict:
     if not pending:
         raise ValueError(f"未找到待恢复操作: {op_id}")
     op = pending[0]
-    lock = _locks.setdefault(op["session_id"], asyncio.Lock())
+    from .request_guard import is_scope_blocked
+    op_scope = str((op.get("payload") or {}).get("scope_id") or "")
+    if op_scope and is_scope_blocked(op_scope):
+        raise ValueError("当前会话正在执行读档，请稍候再重试")
+    lock = session_lock(op["session_id"])
     async with lock:
         latest = next(iter(await store.pending_operations(operation_id=op_id)), None)
         if not latest:

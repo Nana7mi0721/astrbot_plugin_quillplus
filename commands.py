@@ -2171,14 +2171,25 @@ async def quill_load(plugin, event: AstrMessageEvent, args: str = ""):
             ]
             for w in prev.get("warnings") or []:
                 lines.append(f"  · 提示：{w}")
-            lines.append(f"\n确认执行请发送：/quill load {ref} confirm")
+            group = getattr(getattr(plugin, "scope_resolver", None), "groups", {}).get(scope_id)
+            if group:
+                lines.append(f"\n确认执行请发送：/quill load {ref} confirm {scope_id}:{group['revision']}")
+            else:
+                lines.append(f"\n确认执行请发送：/quill load {ref} confirm")
             event.set_result(MessageEventResult().message("\n".join(lines)))
             return
 
-        if _shared_operation_notice(plugin, event, origin_umo, f"/quill load {ref}", "confirm"):
+        # P0-2：将完整确认参数传入 _shared_operation_notice，并向会话组读档透传 expected_revision。
+        confirmation = " ".join(parts[1:]).strip()
+        if _shared_operation_notice(plugin, event, origin_umo, f"/quill load {ref}", confirmation):
             return
+        group = getattr(getattr(plugin, "scope_resolver", None), "groups", {}).get(scope_id)
         res = await svc.load_snapshot(
-            snapshot_id, scope_id=scope_id, persona_id=persona_id, origin_umo=origin_umo
+            snapshot_id,
+            scope_id=scope_id,
+            persona_id=persona_id,
+            origin_umo=origin_umo,
+            expected_revision=group["revision"] if group else None,
         )
         rc = res.get("restored_counts") or {}
         lines = [
@@ -2203,25 +2214,39 @@ async def quill_undo_load(plugin, event: AstrMessageEvent, args: str = ""):
     if svc is None:
         event.set_result(MessageEventResult().message("存档服务暂不可用，请检查记忆库状态。"))
         return
-    confirmed = (args or "").strip().lower() == "confirm"
+    raw_args = (args or "").strip()
+    parts = raw_args.split()
+    confirmed = bool(parts) and parts[0].strip().lower() == "confirm"
     scope_id, origin_umo, persona_id = await _resolve_snapshot_context(plugin, event)
     try:
+        group = getattr(getattr(plugin, "scope_resolver", None), "groups", {}).get(scope_id)
         if not confirmed:
             prev = await svc.undo_load(
                 scope_id, persona_id, origin_umo=origin_umo, preview=True
             )
             delta = (prev.get("diff") or {}).get("counts_delta") or {}
             snap = prev.get("snapshot") or {}
+            confirm_cmd = (
+                f"/quill undo-load confirm {scope_id}:{group['revision']}"
+                if group else "/quill undo-load confirm"
+            )
             lines = [
                 f"【撤销读档预览】将恢复至读档前备份：{snap.get('snapshot_id')}",
                 f"  · 变更概览：记忆 {delta.get('memories', 0):+d}（核心 {delta.get('core_memories', 0):+d}）"
                 f" · 账本 {delta.get('ledger_events', 0):+d} · 场景 {delta.get('scenes', 0):+d} · 对话 {delta.get('host_messages', 0):+d}",
-                "\n确认撤销请发送：/quill undo-load confirm",
+                f"\n确认撤销请发送：{confirm_cmd}",
             ]
             event.set_result(MessageEventResult().message("\n".join(lines)))
             return
+        # P1-6：会话组撤销读档同样走 _shared_operation_notice 与 expected_revision 校验。
+        if _shared_operation_notice(plugin, event, origin_umo, "/quill undo-load", raw_args):
+            return
         res = await svc.undo_load(
-            scope_id, persona_id, origin_umo=origin_umo, preview=False
+            scope_id,
+            persona_id,
+            origin_umo=origin_umo,
+            preview=False,
+            expected_revision=group["revision"] if group else None,
         )
         rc = res.get("restored_counts") or {}
         event.set_result(MessageEventResult().message(

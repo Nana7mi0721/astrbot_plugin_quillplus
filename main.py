@@ -2743,13 +2743,31 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
         try:
             # M2：同一请求重复经过插件时不重记日志、不开第二个摘要、不叠加提示。
             from .interfaces.request_guard import begin_request, finish_request, is_scope_blocked
+            from .interfaces.scopes import physical_origin
             prepared_record = begin_request(event, req)
             if prepared_record is None:
                 return
+            # P0-1：先于 shared_scopes.acquire 与 freeze_turn(recover_operations) 校验写屏障，
+            # 防止并发消息触发 recover_operations 误杀正在进行的 load_snapshot。
+            try:
+                _pre_scope = self.scope_resolver.resolve(physical_origin(event)).scope_id
+            except Exception:
+                _pre_scope = ""
+            if _pre_scope and is_scope_blocked(_pre_scope):
+                event.set_result(event.plain_result("当前会话正在执行读档，请稍候片刻再试。"))
+                event.stop_event()
+                return
             identity = {}
             await self.shared_scopes.acquire(event)
+            try:
+                _post_scope = self.scope_resolver.resolve(physical_origin(event)).scope_id
+            except Exception:
+                _post_scope = _pre_scope
+            if _post_scope and is_scope_blocked(_post_scope):
+                event.set_result(event.plain_result("当前会话正在执行读档，请稍候片刻再试。"))
+                event.stop_event()
+                return
             turn = await freeze_turn(self, event)
-            # M10 作用域写屏障：仅阻断正在读档/撤销读档的目标 scope，不影响其他群/私聊。
             if is_scope_blocked(turn.scope_id):
                 event.set_result(event.plain_result("当前会话正在执行读档，请稍候片刻再试。"))
                 event.stop_event()
@@ -2850,6 +2868,19 @@ class QuillPlugin(StatusbarParsersMixin, StatusbarRenderMixin, Star):
                 logger.warning("[Quill Usage] 主响应采集失败（%s），继续处理", type(exc).__name__)
             if not await self.shared_scopes.response_current(event):
                 event.set_result(event.plain_result('共享会话任务已中断，旧结果未写入。请重新发起本轮。'))
+                event.stop_event()
+                return
+            # P1-1：若等待 LLM 期间发生了读档/撤销读档/清理重置，丢弃旧回复，禁止脏写回状态与日志。
+            from .interfaces.request_guard import is_scope_blocked, scope_epoch
+            _resp_turn = event_turn(event)
+            _req_epoch = event.get_extra('_quill_scope_epoch')
+            if _resp_turn is not None and (
+                is_scope_blocked(_resp_turn.scope_id)
+                or (_req_epoch is not None and scope_epoch(_resp_turn.scope_id) != _req_epoch)
+            ):
+                if hasattr(resp, 'completion_text'):
+                    resp.completion_text = ''
+                event.set_result(event.plain_result('当前会话已执行读档或重置，旧回复未写入。请重新发起本轮。'))
                 event.stop_event()
                 return
             identity = event.get_extra("_quill_usage_identity") or {}

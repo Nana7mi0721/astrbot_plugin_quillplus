@@ -93,10 +93,13 @@ async def _table_columns(conn, table: str) -> list[str]:
     return [r[1] for r in rows]
 
 
-async def _insert_rows(conn, table: str, rows: list[dict[str, Any]]) -> int:
+async def _insert_rows(
+    conn, table: str, rows: list[dict[str, Any]], *, replace: bool = True
+) -> int:
     if not rows:
         return 0
     valid_cols = set(await _table_columns(conn, table))
+    verb = "INSERT OR REPLACE" if replace else "INSERT"
     inserted = 0
     for row in rows:
         if not isinstance(row, dict):
@@ -108,11 +111,37 @@ async def _insert_rows(conn, table: str, rows: list[dict[str, Any]]) -> int:
         col_sql = ",".join(f'"{c}"' for c in cols)
         vals = tuple(_decode_cell(row[c]) for c in cols)
         await conn.execute(
-            f'INSERT OR REPLACE INTO "{table}" ({col_sql}) VALUES ({placeholders})',
+            f'{verb} INTO "{table}" ({col_sql}) VALUES ({placeholders})',
             vals,
         )
         inserted += 1
     return inserted
+
+
+def _validate_owned_rows(
+    table: str,
+    rows: list[dict[str, Any]],
+    *,
+    session_id: str | None = None,
+    scope_id: str | None = None,
+    persona_id: str | None = None,
+    allowed_turn_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """P2-1：恢复前强校验每行归属，拒绝篡改快照跨会话覆盖其他作用域数据。"""
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if session_id is not None and str(row.get("session_id") or "") != session_id:
+            raise ValueError(f"快照表 {table} 包含非目标会话的行，已拒绝恢复")
+        if scope_id is not None and str(row.get("scope_id") or "") != scope_id:
+            raise ValueError(f"快照表 {table} 包含非目标作用域的行，已拒绝恢复")
+        if persona_id is not None and str(row.get("persona_id") or "") != persona_id:
+            raise ValueError(f"快照表 {table} 包含非目标角色的行，已拒绝恢复")
+        if allowed_turn_ids is not None and str(row.get("turn_id") or "") not in allowed_turn_ids:
+            raise ValueError(f"快照表 {table} 包含未知轮次的行，已拒绝恢复")
+        out.append(row)
+    return out
 
 
 class SnapshotStore:
@@ -268,7 +297,10 @@ class SnapshotStore:
         total_quota_mb: int = 100,
     ) -> dict[str, Any]:
         """校验容量红线、原子落盘 .json.gz、校验哈希并写入 SQLite 索引。"""
-        gz_bytes, sha256, raw_bytes, compressed_bytes = encode_snapshot(payload)
+        # P2-4：大快照序列化/压缩放到工作线程，避免阻塞 asyncio 事件循环。
+        gz_bytes, sha256, raw_bytes, compressed_bytes = await asyncio.to_thread(
+            encode_snapshot, payload
+        )
         meta = payload["meta"]
         snapshot_id = self._validate_id(meta["snapshot_id"])
         kind = str(meta["kind"])
@@ -287,7 +319,7 @@ class SnapshotStore:
                 f"{max_bytes_mb} MB；已拒绝存档（不生成残缺快照），可调高单档上限或先清理旧对话日志。"
             )
 
-        # 检查容量红线
+        # 快速预检容量红线（真正防竞态的强校验在下方 BEGIN IMMEDIATE 事务内二次复核）
         quota = await self.quota_usage(
             scope_id, persona_id,
             max_per_scope=max_scope, max_bytes_mb=max_bytes_mb, total_quota_mb=total_quota_mb,
@@ -297,7 +329,7 @@ class SnapshotStore:
                 f"当前会话手动/里程碑存档数已达上限（{quota['scope_manual_count']}/{max_scope}）；"
                 "请先删除旧存档或调高单会话存档上限。"
             )
-        if quota["total_compressed_bytes"] + compressed_bytes > max_total:
+        if kind != "auto_pre_load" and quota["total_compressed_bytes"] + compressed_bytes > max_total:
             raise ValueError(
                 f"全实例存档总容量将超出配额（当前 {quota['total_compressed_bytes'] / 1024 / 1024:.2f} MB，"
                 f"上限 {total_quota_mb} MB）；请先清理历史存档或调高总配额。"
@@ -310,15 +342,74 @@ class SnapshotStore:
             if str(cid).strip()
         })
 
-        # 1. 先原子落盘 .json.gz 并回读校验 SHA-256
+        # 1. 先原子落盘 .json.gz 并回读校验 SHA-256（线程池内解码校验，不阻塞事件循环）
         target_path = await asyncio.to_thread(self._write_gz_atomic, snapshot_id, gz_bytes)
         verify_bytes = await asyncio.to_thread(target_path.read_bytes)
-        decode_snapshot(verify_bytes, expected_sha256=sha256)
+        await asyncio.to_thread(decode_snapshot, verify_bytes, expected_sha256=sha256)
 
-        # 2. 再写 SQLite 索引；失败则删除孤儿文件
+        # 2. 在 BEGIN IMMEDIATE 事务内二次校验配额（消除 TOCTOU）并写索引；失败清理孤儿文件
         pruned_ids: list[str] = []
 
         async def _write(conn):
+            pruned_ids.clear()
+            # 统计将被本事务自动裁剪的旧 auto_pre_load 字节数，避免总配额逼近上限时锁死读档
+            reclaim_rows: list[tuple[str, int]] = []
+            if kind == "auto_pre_load":
+                cur = await conn.execute(
+                    "SELECT snapshot_id, compressed_bytes FROM save_snapshots "
+                    "WHERE scope_id=? AND persona_id=? AND kind='auto_pre_load' "
+                    "ORDER BY created_at DESC, rowid DESC",
+                    (scope_id, persona_id),
+                )
+                existing_autos = [(str(r[0]), int(r[1] or 0)) for r in await cur.fetchall()]
+                if len(existing_autos) >= _AUTO_PRE_LOAD_KEEP:
+                    pending_cur = await conn.execute(
+                        "SELECT payload FROM persistent_operations WHERE status != 'completed'"
+                    )
+                    pinned_snaps = set()
+                    for (p_str,) in await pending_cur.fetchall():
+                        try:
+                            p_obj = json.loads(p_str)
+                            for k in ("snapshot_id", "undo_snapshot_id"):
+                                if p_obj.get(k):
+                                    pinned_snaps.add(str(p_obj[k]))
+                        except Exception:
+                            pass
+                    for old_id, old_bytes in existing_autos[_AUTO_PRE_LOAD_KEEP - 1:]:
+                        if old_id in pinned_snaps or old_id == snapshot_id:
+                            continue
+                        reclaim_rows.append((old_id, old_bytes))
+
+            if kind != "auto_pre_load":
+                cnt_row = await (
+                    await conn.execute(
+                        "SELECT COUNT(*) FROM save_snapshots "
+                        "WHERE scope_id=? AND persona_id=? AND kind != 'auto_pre_load'",
+                        (scope_id, persona_id),
+                    )
+                ).fetchone()
+                cur_manual = int(cnt_row[0] or 0) if cnt_row else 0
+                if cur_manual >= max_scope:
+                    raise ValueError(
+                        f"当前会话手动/里程碑存档数已达上限（{cur_manual}/{max_scope}）；"
+                        "请先删除旧存档或调高单会话存档上限。"
+                    )
+
+            tot_row = await (
+                await conn.execute("SELECT COALESCE(SUM(compressed_bytes), 0) FROM save_snapshots")
+            ).fetchone()
+            cur_total_bytes = int(tot_row[0] or 0) if tot_row else 0
+            reclaim_bytes = sum(b for _, b in reclaim_rows)
+            if cur_total_bytes - reclaim_bytes + compressed_bytes > max_total:
+                raise ValueError(
+                    f"全实例存档总容量将超出配额（当前 {cur_total_bytes / 1024 / 1024:.2f} MB，"
+                    f"上限 {total_quota_mb} MB）；请先清理历史存档或调高总配额。"
+                )
+
+            for old_id, _ in reclaim_rows:
+                await conn.execute("DELETE FROM save_snapshots WHERE snapshot_id=?", (old_id,))
+                pruned_ids.append(old_id)
+
             await conn.execute(
                 """INSERT INTO save_snapshots(
                     snapshot_id, schema_version, kind, title, note,
@@ -346,35 +437,6 @@ class SnapshotStore:
                     meta.get("undo_of_op_id"),
                 ),
             )
-            # 仅保留最近 3 份 auto_pre_load（排除未完成操作正在引用的撤销档）
-            if kind == "auto_pre_load":
-                cur = await conn.execute(
-                    "SELECT snapshot_id FROM save_snapshots "
-                    "WHERE scope_id=? AND persona_id=? AND kind='auto_pre_load' "
-                    "ORDER BY created_at DESC, rowid DESC",
-                    (scope_id, persona_id),
-                )
-                auto_ids = [r[0] for r in await cur.fetchall()]
-                if len(auto_ids) > _AUTO_PRE_LOAD_KEEP:
-                    pending_cur = await conn.execute(
-                        "SELECT payload FROM persistent_operations WHERE status != 'completed'"
-                    )
-                    pinned_snaps = set()
-                    for (p_str,) in await pending_cur.fetchall():
-                        try:
-                            p_obj = json.loads(p_str)
-                            for k in ("snapshot_id", "undo_snapshot_id"):
-                                if p_obj.get(k):
-                                    pinned_snaps.add(str(p_obj[k]))
-                        except Exception:
-                            pass
-                    for old_id in auto_ids[_AUTO_PRE_LOAD_KEEP:]:
-                        if old_id in pinned_snaps or old_id == snapshot_id:
-                            continue
-                        await conn.execute(
-                            "DELETE FROM save_snapshots WHERE snapshot_id=?", (old_id,)
-                        )
-                        pruned_ids.append(old_id)
 
         try:
             await self.memory._exec_tx(_write)
@@ -409,7 +471,8 @@ class SnapshotStore:
         if scope_id:
             where.append("scope_id=?")
             params.append(str(scope_id))
-        if persona_id is not None and persona_id != "":
+        # P2-5：严格区分 None（全角色）与 ""（默认无卡角色），避免默认角色混入其他角色存档。
+        if persona_id is not None:
             where.append("persona_id=?")
             params.append(str(persona_id))
         where_sql = (" WHERE " + " AND ".join(where)) if where else ""
@@ -430,8 +493,14 @@ class SnapshotStore:
         path = self._payload_path(meta["snapshot_id"])
         if not path.exists():
             raise StorageError(f"存档载荷文件缺失: {meta['snapshot_id']}")
+        # P2-4：读盘前先校对压缩文件体积上限并在工作线程中解码校验。
+        file_size = await asyncio.to_thread(lambda: path.stat().st_size)
+        if file_size > 50 * 1024 * 1024:
+            raise StorageError(f"存档载荷体积异常超出上限: {meta['snapshot_id']}")
         gz_bytes = await asyncio.to_thread(path.read_bytes)
-        payload = decode_snapshot(gz_bytes, expected_sha256=meta["payload_sha256"])
+        payload = await asyncio.to_thread(
+            decode_snapshot, gz_bytes, expected_sha256=meta["payload_sha256"]
+        )
         return meta, payload
 
     async def latest_undo_snapshot(
@@ -440,10 +509,19 @@ class SnapshotStore:
         row = await self.memory._exec_fetchone(
             f"SELECT {self._META_COLS} FROM save_snapshots "
             "WHERE scope_id=? AND persona_id=? AND kind='auto_pre_load' "
+            "AND (undo_of_op_id IS NULL OR undo_of_op_id NOT LIKE 'consumed:%') "
             "ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (str(scope_id), str(persona_id)),
         )
         return self._meta_from_row(row) if row else None
+
+    async def mark_undo_consumed(self, snapshot_id: str, op_id: str) -> None:
+        """P1-6：撤销读档完成后标记原 auto_pre_load 已消费，防止后续误点无备份覆盖新剧情。"""
+        sid = self._validate_id(snapshot_id)
+        await self.memory._exec_write(
+            "UPDATE save_snapshots SET undo_of_op_id=? WHERE snapshot_id=? AND kind='auto_pre_load'",
+            (f"consumed:{op_id}", sid),
+        )
 
     async def delete_snapshot(
         self, snapshot_id: str, *, allow_protected_undo: bool = False
@@ -482,13 +560,16 @@ class SnapshotStore:
         return {"deleted": True, "snapshot_id": meta["snapshot_id"], "freed_bytes": meta["compressed_bytes"]}
 
     async def pinned_checkpoint_ids(self) -> set[str]:
-        """返回所有存活存档引用的压缩检查点 ID，防止后台清理误删。"""
+        """返回所有存活存档引用的压缩检查点 ID，防止后台清理误删（P1-5：fail-close）。"""
         try:
             rows = await self.memory._exec_fetchall(
                 "SELECT checkpoint_ids_json FROM save_snapshots"
             )
-        except Exception:
-            return set()
+        except Exception as exc:
+            raise StorageError(
+                "读取存活存档的检查点引用失败，已中止检查点清理以防误删",
+                detail=f"pinned_checkpoint_ids: {type(exc).__name__}",
+            ) from exc
         pinned: set[str] = set()
         for (raw,) in rows:
             try:
@@ -496,8 +577,11 @@ class SnapshotStore:
                 for cid in items:
                     if isinstance(cid, str) and cid:
                         pinned.add(cid)
-            except Exception:
-                continue
+            except Exception as exc:
+                raise StorageError(
+                    "解析存活存档的检查点引用失败，已中止检查点清理以防误删",
+                    detail=f"pinned_checkpoint_ids: {type(exc).__name__}",
+                ) from exc
         return pinned
 
     async def capture_db_slice(
@@ -591,8 +675,9 @@ class SnapshotStore:
 
             shared_data: dict[str, Any] = {"is_group": bool(is_group)}
             if is_group:
+                # P2-1：过滤 running 态共享轮，避免恢复后 qp_inbox 卡在 running 直到重启。
                 qp_turns = await _fetch(
-                    "SELECT * FROM qp_turns WHERE scope_id=? AND persona_id=? ORDER BY seq",
+                    "SELECT * FROM qp_turns WHERE scope_id=? AND persona_id=? AND status != 'running' ORDER BY seq",
                     (scope_id, persona_id),
                 )
                 turn_ids = sorted({str(t["turn_id"]) for t in qp_turns if t.get("turn_id")})
@@ -669,23 +754,22 @@ class SnapshotStore:
             ]
             next_gen = max([live_gen, *snap_gens]) + 1
 
-            counts["memories"] = await _insert_rows(conn, "memories", mem.get("memories") or [])
-            counts["chat_logs"] = await _insert_rows(conn, "chat_logs", mem.get("chat_logs") or [])
-            counts["summary_watermarks"] = await _insert_rows(
-                conn, "summary_watermarks", mem.get("summary_watermarks") or []
-            )
-            counts["summary_batches"] = await _insert_rows(
-                conn, "summary_batches", mem.get("summary_batches") or []
-            )
-            counts["reflection_watermarks"] = await _insert_rows(
-                conn, "reflection_watermarks", mem.get("reflection_watermarks") or []
-            )
-            counts["session_warmup_flags"] = await _insert_rows(
-                conn, "session_warmup_flags", mem.get("session_warmup_flags") or []
-            )
-            counts["knowledge_pages"] = await _insert_rows(
-                conn, "knowledge_pages", mem.get("knowledge_pages") or []
-            )
+            # P2-1：恢复前强校验全部行归属，且 memories 用普通 INSERT 避免 INSERT OR REPLACE 绕过 FTS 删除触发器。
+            mem_rows = _validate_owned_rows("memories", mem.get("memories") or [], session_id=session_id)
+            log_rows = _validate_owned_rows("chat_logs", mem.get("chat_logs") or [], session_id=session_id)
+            sw_rows = _validate_owned_rows("summary_watermarks", mem.get("summary_watermarks") or [], session_id=session_id)
+            sb_rows = _validate_owned_rows("summary_batches", mem.get("summary_batches") or [], session_id=session_id)
+            rw_rows = _validate_owned_rows("reflection_watermarks", mem.get("reflection_watermarks") or [], session_id=session_id)
+            wf_rows = _validate_owned_rows("session_warmup_flags", mem.get("session_warmup_flags") or [], session_id=session_id)
+            kp_rows = _validate_owned_rows("knowledge_pages", mem.get("knowledge_pages") or [], session_id=session_id)
+
+            counts["memories"] = await _insert_rows(conn, "memories", mem_rows, replace=False)
+            counts["chat_logs"] = await _insert_rows(conn, "chat_logs", log_rows)
+            counts["summary_watermarks"] = await _insert_rows(conn, "summary_watermarks", sw_rows)
+            counts["summary_batches"] = await _insert_rows(conn, "summary_batches", sb_rows)
+            counts["reflection_watermarks"] = await _insert_rows(conn, "reflection_watermarks", rw_rows)
+            counts["session_warmup_flags"] = await _insert_rows(conn, "session_warmup_flags", wf_rows)
+            counts["knowledge_pages"] = await _insert_rows(conn, "knowledge_pages", kp_rows)
             await conn.execute(
                 "INSERT INTO session_generations(session_id, generation) VALUES(?, ?) "
                 "ON CONFLICT(session_id) DO UPDATE SET generation=excluded.generation",
@@ -702,10 +786,12 @@ class SnapshotStore:
                 (scope_id, persona_id),
             )
             counts["wb_rule_scopes"] = await _insert_rows(
-                conn, "wb_rule_scopes", rules.get("wb_rule_scopes") or []
+                conn, "wb_rule_scopes",
+                _validate_owned_rows("wb_rule_scopes", rules.get("wb_rule_scopes") or [], scope_id=scope_id, persona_id=persona_id),
             )
             counts["wb_rule_effects"] = await _insert_rows(
-                conn, "wb_rule_effects", rules.get("wb_rule_effects") or []
+                conn, "wb_rule_effects",
+                _validate_owned_rows("wb_rule_effects", rules.get("wb_rule_effects") or [], scope_id=scope_id, persona_id=persona_id),
             )
 
             # 3. M8 剧情账本与场景（6 张表，严格按 scope_id + persona_id）
@@ -750,24 +836,33 @@ class SnapshotStore:
                 (scope_id, next_nrev),
             )
             counts["ledger_events"] = await _insert_rows(
-                conn, "ledger_events", ledger.get("ledger_events") or []
+                conn, "ledger_events",
+                _validate_owned_rows("ledger_events", ledger.get("ledger_events") or [], scope_id=scope_id, persona_id=persona_id),
             )
             counts["scenes"] = await _insert_rows(
-                conn, "scenes", ledger.get("scenes") or []
+                conn, "scenes",
+                _validate_owned_rows("scenes", ledger.get("scenes") or [], scope_id=scope_id, persona_id=persona_id),
             )
             counts["scene_recaps"] = await _insert_rows(
-                conn, "scene_recaps", ledger.get("scene_recaps") or []
+                conn, "scene_recaps",
+                _validate_owned_rows("scene_recaps", ledger.get("scene_recaps") or [], scope_id=scope_id, persona_id=persona_id),
             )
             counts["ledger_turn_state"] = await _insert_rows(
-                conn, "ledger_turn_state", ledger.get("ledger_turn_state") or []
+                conn, "ledger_turn_state",
+                _validate_owned_rows("ledger_turn_state", ledger.get("ledger_turn_state") or [], scope_id=scope_id, persona_id=persona_id),
             )
             counts["ledger_turn_runs"] = await _insert_rows(
                 conn,
                 "ledger_turn_runs",
-                [
-                    r for r in (ledger.get("ledger_turn_runs") or [])
-                    if isinstance(r, dict) and r.get("status") != "running"
-                ],
+                _validate_owned_rows(
+                    "ledger_turn_runs",
+                    [
+                        r for r in (ledger.get("ledger_turn_runs") or [])
+                        if isinstance(r, dict) and r.get("status") != "running"
+                    ],
+                    scope_id=scope_id,
+                    persona_id=persona_id,
+                ),
             )
 
             # 4. 会话组共享流（仅会话组）
@@ -785,12 +880,26 @@ class SnapshotStore:
                     "DELETE FROM qp_turns WHERE scope_id=? AND persona_id=?",
                     (scope_id, persona_id),
                 )
-                counts["qp_turns"] = await _insert_rows(
-                    conn, "qp_turns", shared.get("qp_turns") or []
+                safe_turns = _validate_owned_rows(
+                    "qp_turns",
+                    [
+                        r for r in (shared.get("qp_turns") or [])
+                        if isinstance(r, dict) and r.get("status") != "running"
+                    ],
+                    scope_id=scope_id,
+                    persona_id=persona_id,
                 )
-                counts["qp_inbox"] = await _insert_rows(
-                    conn, "qp_inbox", shared.get("qp_inbox") or []
+                valid_turn_ids = {str(r["turn_id"]) for r in safe_turns if r.get("turn_id")}
+                safe_inbox = _validate_owned_rows(
+                    "qp_inbox",
+                    [
+                        r for r in (shared.get("qp_inbox") or [])
+                        if isinstance(r, dict) and str(r.get("turn_id") or "") in valid_turn_ids
+                    ],
+                    allowed_turn_ids=valid_turn_ids,
                 )
+                counts["qp_turns"] = await _insert_rows(conn, "qp_turns", safe_turns)
+                counts["qp_inbox"] = await _insert_rows(conn, "qp_inbox", safe_inbox)
 
             # 5. 同事务推进持久操作阶段 -> database_done
             if operation_id:

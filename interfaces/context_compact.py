@@ -86,9 +86,20 @@ class ContextCompactor:
         if len(files)+len(pending)>=500 or size>2000000 or sum(p.stat().st_size for p in files)+sum(pending)+size>50000000:
             raise CheckpointCapacityError('压缩检查点达到保护上限，请先备份并整理；本轮未删除原文')
 
+    def _pointer_path(self, key: str) -> Path:
+        """P1-5：强制校验检查点指针键为 64 位小写 SHA-256 十六进制并经 resolve_safe 校验。"""
+        k = str(key or "").strip()
+        if len(k) != 64 or any(c not in "0123456789abcdef" for c in k):
+            raise ValueError("无效的压缩检查点键")
+        from ..quill.core.paths import resolve_safe
+        return resolve_safe(self.root, f"{k}.latest")
+
     def read_pointer(self, key: str) -> str | None:
         """读取指定压缩键当前指向的不可变检查点 ID（纯只读）。"""
-        pointer = self.root / (str(key) + ".latest")
+        try:
+            pointer = self._pointer_path(key)
+        except ValueError:
+            return None
         if not pointer.exists():
             return None
         try:
@@ -101,9 +112,12 @@ class ContextCompactor:
 
     def restore_pointer(self, key: str, checkpoint_id: str | None) -> bool:
         """M10 读档时原子恢复或移除 .latest 指针；绝不修改不可变检查点原文文件。"""
+        try:
+            pointer = self._pointer_path(key)
+        except ValueError:
+            return False
         with self.save_lock:
             self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            pointer = self.root / (str(key) + ".latest")
             if not checkpoint_id:
                 pointer.unlink(missing_ok=True)
                 self.status.pop(key, None)
@@ -111,7 +125,8 @@ class ContextCompactor:
             cid = str(checkpoint_id).strip()
             if len(cid) != 32 or any(c not in "0123456789abcdef" for c in cid):
                 return False
-            target = self.root / (cid + ".json")
+            from ..quill.core.paths import resolve_safe
+            target = resolve_safe(self.root, f"{cid}.json")
             if not target.exists():
                 return False
             tmp = pointer.with_suffix("." + uuid4().hex[:8] + ".tmp")
@@ -187,6 +202,16 @@ class ContextCompactor:
             self.reservations.pop(reservation,None)
 
     async def reserve_slot(self, record):
+        # P1-5：检查点文件数逼近保护上限时，先安全清理未被存活存档/活跃指针引用的旧检查点
+        # （pinned_checkpoint_ids 为 fail-close，读库异常时不删任何文件）。
+        try:
+            file_count = await asyncio.to_thread(
+                lambda: len(list(self.root.glob("*.json"))) if self.root.exists() else 0
+            )
+            if file_count >= 450:
+                await self.prune_unpinned(max_files=400)
+        except Exception as exc:
+            logger.warning("[Quill Context] 清理非引用旧检查点跳过（%s），保留全部检查点", type(exc).__name__)
         # 取消等待不会停止工作线程；等预留完成后释放，避免悬空额度占满整个插件。
         work=asyncio.create_task(asyncio.to_thread(self.reserve,record))
         try:

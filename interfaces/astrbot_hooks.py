@@ -828,10 +828,24 @@ async def handle_llm_response(
             and plugin.rag_retriever and plugin.rag_retriever.memory_store):
         turn = event_turn(event)
         resp_pid = turn.persona_id if turn else await plugin.state_manager.get_persona_id(target_id)
-        plugin._spawn(plugin.rag_retriever.log_chat_message(
-            plugin._get_memory_session_id(target_id, resp_pid),
-            "assistant", (resp.completion_text or "").strip()
-        ))
+        _sid = plugin._get_memory_session_id(target_id, resp_pid)
+        _scope_id = turn.scope_id if turn else target_id
+        _exp_epoch = event.get_extra("_quill_scope_epoch")
+        _exp_gen = (
+            None if event.get_extra("_quill_core_written")
+            else (turn.session_generation if turn else None)
+        )
+        _text = (resp.completion_text or "").strip()
+        async def _guarded_resp_log():
+            from .request_guard import is_scope_blocked, scope_epoch
+            if is_scope_blocked(_scope_id):
+                return
+            if _exp_epoch is not None and scope_epoch(_scope_id) != _exp_epoch:
+                return
+            await plugin.rag_retriever.log_chat_message(
+                _sid, "assistant", _text, expected_generation=_exp_gen
+            )
+        plugin._spawn(_guarded_resp_log())
         event.set_extra("_quill_assistant_logged", True)
 
 
@@ -943,9 +957,24 @@ async def handle_llm_tool_respond(
             if ai_response.strip() and not event.get_extra("_quill_assistant_logged") \
                     and getattr(plugin.config, 'rag_enable_chat_logging', True):
                 event.set_extra("_quill_assistant_logged", True)
-                plugin._spawn(plugin.rag_retriever.log_chat_message(
-                    mem_session_id, "assistant", ai_response.strip()
-                ))
+                _t_tool = event_turn(event)
+                _scope_t = _t_tool.scope_id if _t_tool else target_id
+                _ep_t = event.get_extra("_quill_scope_epoch")
+                _gen_t = (
+                    None if event.get_extra("_quill_core_written")
+                    else (_t_tool.session_generation if _t_tool else None)
+                )
+                _ai_txt = ai_response.strip()
+                async def _guarded_tool_log():
+                    from .request_guard import is_scope_blocked, scope_epoch
+                    if is_scope_blocked(_scope_t):
+                        return
+                    if _ep_t is not None and scope_epoch(_scope_t) != _ep_t:
+                        return
+                    await plugin.rag_retriever.log_chat_message(
+                        mem_session_id, "assistant", _ai_txt, expected_generation=_gen_t
+                    )
+                plugin._spawn(_guarded_tool_log())
 
             # N 轮反思触发：攒够 N 轮对话后生成摘要（M2.2 第五轮下沉
             # quill/services/memory.py：内层 warning 吞掉语义、阈值常量、
@@ -1335,12 +1364,24 @@ async def handle_llm_request(
         ))
 
     # 记录用户消息（仅已绑定角色卡且非指令时）
+    _req_turn = event_turn(event)
+    _req_scope_id = _req_turn.scope_id if _req_turn else target_id
+    _req_epoch = event.get_extra("_quill_scope_epoch")
+    _req_gen = _req_turn.session_generation if _req_turn else None
     if not event.get_extra('_quill_user_logged') and persona_id and user_input and not user_input.strip().startswith("/") \
             and getattr(plugin.config, 'rag_enable_chat_logging', True) \
             and plugin.rag_retriever:
-        plugin._spawn(plugin.rag_retriever.log_chat_message(
-            mem_session_id, "user", user_input
-        ))
+        async def _guarded_user_log():
+            from .request_guard import is_scope_blocked, scope_epoch
+            if is_scope_blocked(_req_scope_id):
+                return
+            if _req_epoch is not None and scope_epoch(_req_scope_id) != _req_epoch:
+                return
+            _gen_u = None if event.get_extra("_quill_core_written") else _req_gen
+            await plugin.rag_retriever.log_chat_message(
+                mem_session_id, "user", user_input, expected_generation=_gen_u
+            )
+        plugin._spawn(_guarded_user_log())
         event.set_extra('_quill_user_logged', True)
 
     # P1-8: 自然语言核心记忆注入 — 检测 @记住 / 核心记忆 / @remember 前缀
@@ -1361,11 +1402,18 @@ async def handle_llm_request(
                 if _rest:
                     req.prompt = _rest
                 logger.info(f"[Quill] 检测到核心记忆自然语言注入: {_core_nl[:80]}...")
-    # 异步写入核心记忆（不阻塞请求流程）
+    # 异步写入核心记忆（不阻塞请求流程；受作用域读档屏障与世代号守卫）
     if _core_nl and not event.get_extra('_quill_core_written'):
-        plugin._spawn(plugin.rag_memory_store.update_core_memory(
-            mem_session_id, _core_nl, _core_nl
-        ))
+        async def _guarded_core_write():
+            from .request_guard import is_scope_blocked, scope_epoch
+            if is_scope_blocked(_req_scope_id):
+                return
+            if _req_epoch is not None and scope_epoch(_req_scope_id) != _req_epoch:
+                return
+            await plugin.rag_memory_store.update_core_memory(
+                mem_session_id, _core_nl, _core_nl, expected_generation=_req_gen
+            )
+        plugin._spawn(_guarded_core_write())
         event.set_extra('_quill_core_written', True)
 
     # 存储最近 6 轮对话，供 /memory learn 自动总结
@@ -2035,7 +2083,7 @@ async def handle_llm_request(
         if cache_result:
             _legacy_scrub_init = (
                 {"status": "pending_after_compaction"}
-                if getattr(plugin.props, "cache_scrub_legacy_tail", False)
+                if getattr(plugin.props, "cache_scrub_legacy_tail", True)
                 else {"status": "disabled"}
             )
             diagnostic.update(legacy_scrub=_legacy_scrub_init,
@@ -2076,12 +2124,12 @@ def apply_legacy_tail_scrub(plugin, event: AstrMessageEvent, req: ProviderReques
     - 仅在 cache_enabled=True、cache_scrub_legacy_tail=True 且本轮已激活时执行；
     - 仅作用于 req.contexts 中的历史 user 消息，返回新列表与新 dict，不原地改写。
     """
-    if not getattr(plugin.props, "cache_enabled", False):
+    if not getattr(plugin.props, "cache_enabled", True):
         return {"status": "disabled"}
     if not event.get_extra("_quill_activated"):
         return {"status": "disabled"}
     target_id = plugin._get_target_id(event)
-    if not getattr(plugin.props, "cache_scrub_legacy_tail", False):
+    if not getattr(plugin.props, "cache_scrub_legacy_tail", True):
         status = {"status": "disabled"}
     else:
         try:

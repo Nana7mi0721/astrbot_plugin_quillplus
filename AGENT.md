@@ -59,11 +59,11 @@ astrbot_kb）→ `pages/panel/`（Web 面板前端）。
 
 - 插件由 AstrBot 加载时 `astrbot` 必然可导入；**单文件直接自测**（`python xxx.py`）时用
   `_astrbot_bootstrap.py` 引导（写法参考 `kb.py` / `quill_rag/astrbot_kb.py` 头部）。
-- 系统 Python **没有** astrbot 依赖；带完整依赖的解释器是
-  `D:\Program\AstrBot\backend\python\python.exe`（真机自测用它）。
+- 系统 Python **没有** astrbot 依赖；真机自测应使用 AstrBot 内置 Python 解释器
+  （`<AstrBotInstallDir>\backend\python\python.exe`，并可按需设置 `ASTRBOT_APP`）。
 - 验收靠**真实实例上的端到端测试**（见 §五）：桌面实例默认
-  `http://127.0.0.1:6185`（数据根 `D:\Program\AstrBot\AstrBotData`），需要干净环境时另起
-  隔离实例（6186 / `C:\Users\REISEN\.astrbot-test`）。**绝不杀 AstrBot 进程**。
+  `http://127.0.0.1:6185`（数据根 `<AstrBotData>`），需要干净环境时另起
+  隔离实例（6186 / `<IsolatedAstrBotTestDir>`）。**绝不杀 AstrBot 进程**。
 - 改 `pages/panel/` 下 JS 后校验语法：面板脚本是 ES Module，`node --check` 不认，用
   `node --no-warnings --experimental-vm-modules -e "new vm.SourceTextModule(require('fs').readFileSync('<file>','utf8'))"`。
 
@@ -115,9 +115,9 @@ astrbot_kb）→ `pages/panel/`（Web 面板前端）。
   `panel.py`、`liveprobe.py`（面板入口 = `GET /api/plugin/page/entry?name=…&page=panel`
   取 `data.content_path`）。可参考的现成实现：`ab1.py`（人格导入全流程）、`sel1.py`
   （自绘下拉）、`scrim1.py`（遮罩守卫）。
-- 用 `QUILL_BASE` / `QUILL_ROOT` 切换实例（默认桌面 6185 / `D:\Program\AstrBot\AstrBotData`）；
+- 用 `QUILL_BASE` / `QUILL_ROOT` 切换实例（默认桌面 6185 / `<AstrBotData>`）；
   `quilltest` 与各 `xxx.py` 脚本都认这两个变量，需要干净环境时先起隔离实例，再
-  `QUILL_BASE=http://localhost:6186 QUILL_ROOT=C:\Users\REISEN\.astrbot-test`。
+  `QUILL_BASE=http://localhost:6186 QUILL_ROOT=<IsolatedAstrBotTestDir>`。
   后端日志路径自动探测（桌面 `<root>/logs/backend.log`、隔离 `<root>/data/logs/astrbot.log`）；
   桌面实例掉线时不要碰它的进程，直接在隔离实例上部署 + 验证（`astrbot_start` → `astrbot_deploy`
   → `QUILL_BASE/QUILL_ROOT` 跑用例），并在汇报里说明「本轮验的是隔离实例」。
@@ -130,8 +130,8 @@ astrbot_kb）→ `pages/panel/`（Web 面板前端）。
   用例、`--toggle` 加配置开关矩阵、`--tier2` 加 LLM 钩子用例（耗 token）、`--tier3` 加假 OneBot
   群聊/权限、`--full` 全量（约 13 分钟）。翻转危险开关有白名单 + 备份 + finally 还原 + md5 校验。
   **新增回归用例加进 `cases.py`（数据驱动）**，别再写一个孤立脚本。
-- 静态防线（不依赖测试）：改版本落点后跑 `tools/check_version.py`；改面板 JS 后跑 §二 的
-  ES Module 语法校验。
+- 静态防线（不依赖测试）：改版本落点后跑本地脚本 `tools/check_version.py`（不在版本库内）；
+  改面板 JS 后跑 §二 的 ES Module 语法校验。
 
 ### 运行期硬约束（与测试无关，改代码前必读）
 
